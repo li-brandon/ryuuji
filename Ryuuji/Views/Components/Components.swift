@@ -90,7 +90,8 @@ struct StatusPicker: View {
 
     var body: some View {
         Picker("Status", selection: selection) {
-            ForEach(ListStatus.allCases) { status in
+            // Rewatching only appears while it's the current status (it's entered via Start Rewatch).
+            ForEach(title.status == .rewatching ? ListStatus.allCases : ListStatus.manualCases) { status in
                 Label(status.label, systemImage: status.systemImage).tag(status)
             }
         }

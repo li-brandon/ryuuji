@@ -90,6 +90,32 @@ final class WatchLogService {
         }
     }
 
+    /// Whether `title` can start a rewatch: a Completed or Caught Up show with every aired
+    /// regular episode watched.
+    func canStartRewatch(_ title: Title) -> Bool {
+        guard title.kind == .show, title.status == .completed || title.status == .caughtUp else { return false }
+        let progress = title.progress(today: today())
+        return progress.hasAiredRegular && progress.remaining == 0
+    }
+
+    /// Starts the next rewatch pass (LIB-293). Up Next then follows the pass, and the pass's
+    /// last log restores Completed or Caught Up.
+    func startRewatch(_ title: Title, undoManager: UndoManager?) {
+        guard canStartRewatch(title) else { return }
+        perform("Start Rewatch", on: title, trigger: nil, undoManager: undoManager) {
+            title.status = .rewatching
+            return ([], [])
+        }
+    }
+
+    /// Ends a rewatch before the pass finishes, restoring the status progress implies.
+    func stopRewatch(_ title: Title, undoManager: UndoManager?) {
+        guard title.status == .rewatching else { return }
+        perform("Stop Rewatch", on: title, trigger: .endRewatch, undoManager: undoManager) {
+            ([], [])
+        }
+    }
+
     /// Removes every event for `episode` (or every movie event when `episode` is nil).
     func unmark(_ episode: EpisodeInfo?, of title: Title, undoManager: UndoManager?) {
         let doomed: [WatchEvent]
@@ -132,9 +158,10 @@ final class WatchLogService {
         mutate: () -> (added: [WatchEvent], removed: [EventSnapshot])
     ) {
         let previousStatus = title.status
+        let rewatchBefore = title.status == .rewatching ? title.progress(today: today()).rewatch?.number : nil
         let (added, removed) = mutate()
         if let trigger {
-            applyStatus(trigger, to: title)
+            applyStatus(trigger, to: title, rewatchBefore: rewatchBefore)
         }
         save()
 
@@ -199,10 +226,16 @@ final class WatchLogService {
         return event
     }
 
-    private func applyStatus(_ trigger: StatusTrigger, to title: Title) {
+    /// `rewatchBefore` is the rewatch pass number before the change, when rewatching; a log
+    /// that moves the pass past it has finished the rewatch.
+    private func applyStatus(_ trigger: StatusTrigger, to title: Title, rewatchBefore: Int?) {
         // Deleted events can linger in the relationship until save; exclude them.
         let refs = title.eventList.filter { !$0.isDeleted }.map(\.ref)
         let progress = Progress.compute(episodes: title.allEpisodes, events: refs, today: today())
+        var trigger = trigger
+        if trigger == .log, let rewatchBefore, (progress.rewatch?.number ?? .max) > rewatchBefore {
+            trigger = .endRewatch
+        }
         title.status = StatusEngine.status(
             after: trigger,
             current: title.status,
