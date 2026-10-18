@@ -26,6 +26,9 @@ nonisolated protocol TMDBClient: Sendable {
     func movie(id: Int) async throws -> TMDBMovie
     /// A show plus every season's episodes.
     func show(id: Int) async throws -> TMDBShowDetails
+    /// One page of TV anime (Animation genre, Japanese origin) first airing in `season`,
+    /// most popular first.
+    func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse
 }
 
 nonisolated struct LiveTMDBClient: TMDBClient {
@@ -60,6 +63,22 @@ nonisolated struct LiveTMDBClient: TMDBClient {
             seasons += appended.seasons
         }
         return TMDBShowDetails(show: show, seasons: seasons.sorted { $0.seasonNumber < $1.seasonNumber })
+    }
+
+    func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse {
+        try await get("discover/tv", query: Self.discoverQuery(season: season, page: page))
+    }
+
+    static func discoverQuery(season: AnimeSeason, page: Int) -> [String: String] {
+        [
+            "first_air_date.gte": season.firstDay,
+            "first_air_date.lte": season.lastDay,
+            "include_adult": "false",
+            "page": String(page),
+            "sort_by": "popularity.desc",
+            "with_genres": String(AnimeClassifier.animationGenreId),
+            "with_origin_country": "JP",
+        ]
     }
 
     static func batches(of numbers: [Int]) -> [[Int]] {

@@ -5,7 +5,7 @@ import SwiftData
 ///   -RyuujiInMemory YES     use an empty in-memory store
 ///   -RyuujiSampleData YES   seed sample titles (only into an in-memory store)
 ///   -RyuujiStorePath /tmp/x.store        use a scratch on-disk store
-///   -RyuujiStartView library|history     open on a sidebar item
+///   -RyuujiStartView library|history|seasonal  open on a sidebar item
 ///   -RyuujiOpenTitle show:120089         open a title's detail view
 ///   -RyuujiQuickAdd "frieren"            open Cmd-K with this query typed
 enum DebugLaunch {
@@ -16,6 +16,7 @@ enum DebugLaunch {
         switch defaults.string(forKey: "RyuujiStartView") {
         case "library": state.sidebar = .library
         case "history": state.sidebar = .history
+        case "seasonal": state.sidebar = .seasonal
         default: break
         }
         if let raw = defaults.string(forKey: "RyuujiOpenTitle") {

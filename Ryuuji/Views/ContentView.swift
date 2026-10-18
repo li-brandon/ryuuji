@@ -36,6 +36,7 @@ struct ContentView: View {
         case .upNext: UpNextView()
         case .library: LibraryView()
         case .history: HistoryView()
+        case .seasonal: SeasonalView()
         }
     }
 }

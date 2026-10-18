@@ -6,12 +6,14 @@ enum SidebarItem: Hashable, CaseIterable {
     case upNext
     case library
     case history
+    case seasonal
 
     var label: String {
         switch self {
         case .upNext: "Up Next"
         case .library: "Library"
         case .history: "History"
+        case .seasonal: "Seasonal"
         }
     }
 
@@ -20,6 +22,7 @@ enum SidebarItem: Hashable, CaseIterable {
         case .upNext: "play.square.stack"
         case .library: "books.vertical"
         case .history: "clock.arrow.circlepath"
+        case .seasonal: "calendar"
         }
     }
 }

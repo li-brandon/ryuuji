@@ -164,6 +164,7 @@ nonisolated final class ConcurrencyProbeClient: TMDBClient, Sendable {
 
     func search(_ query: String) async throws -> [TMDBSearchResult] { [] }
     func movie(id: Int) async throws -> TMDBMovie { throw TMDBError.httpStatus(404) }
+    func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse { throw TMDBError.httpStatus(404) }
 
     func show(id: Int) async throws -> TMDBShowDetails {
         counts.withLock { $0.current += 1; $0.peak = max($0.peak, $0.current) }

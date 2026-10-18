@@ -27,6 +27,9 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
         var movies: [Int: TMDBMovie] = [:]
         var shows: [Int: TMDBShowDetails] = [:]
         var searchResults: [TMDBSearchResult] = []
+        /// Discover pages, keyed by page number; every season gets the same pages.
+        var discoverPages: [Int: TMDBDiscoverResponse] = [:]
+        var discoverRequests: [(season: AnimeSeason, page: Int)] = []
         var failing = false
         var requestCount = 0
     }
@@ -51,6 +54,16 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
             if s.failing { throw TMDBError.httpStatus(503) }
             guard let movie = s.movies[id] else { throw TMDBError.httpStatus(404) }
             return movie
+        }
+    }
+
+    func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse {
+        try state.withLock { s in
+            s.requestCount += 1
+            s.discoverRequests.append((season, page))
+            if s.failing { throw TMDBError.httpStatus(503) }
+            guard let response = s.discoverPages[page] else { throw TMDBError.httpStatus(404) }
+            return response
         }
     }
 
