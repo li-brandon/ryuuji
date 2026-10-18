@@ -244,6 +244,27 @@ struct MetadataRefresherTests {
         #expect(try fetch(movie).watchProviders?.providers.map(\.id) == [39])
     }
 
+    @Test func supersededRegionResultsAreDropped() async throws {
+        let key = TitleKey(tmdbId: 56, kind: .movie)
+        let title = Title(tmdbId: 56, kind: .movie)
+        let us = providers("US", [(8, "Netflix")])
+        title.setWatchProviders(us)
+        context.insert(title)
+        try context.save()
+        let gated = GatedProviderClient(gatedRegion: "GB")
+        let refresher = refresher()
+
+        // US → GB starts a GB fetch that stalls...
+        let toGB = Task { await refresher.refreshDueProviders(client: gated, region: "GB", now: now) }
+        await gated.waitUntilGatedFetchStarts()
+        // ...then GB → US: US data is fresh, so nothing is due, but US becomes current.
+        #expect(await refresher.refreshDueProviders(client: gated, region: "US", now: now) == RefreshReport())
+        gated.open()
+
+        #expect(await toGB.value == RefreshReport())
+        #expect(try fetch(key).watchProviders == us)
+    }
+
     @Test func atMostFourRequestsInFlight() async throws {
         let probe = ConcurrencyProbeClient()
         for id in 100..<110 {
@@ -276,4 +297,35 @@ nonisolated final class ConcurrencyProbeClient: TMDBClient, Sendable {
     }
 
     func providerCatalog(region: String) async throws -> [ProviderInfo] { [] }
+}
+
+/// Answers every provider request with one Netflix entry, except that requests for
+/// `gatedRegion` wait until `open()` is called.
+nonisolated final class GatedProviderClient: TMDBClient, Sendable {
+    let gatedRegion: String
+    private let state = Mutex((started: false, opened: false))
+
+    init(gatedRegion: String) {
+        self.gatedRegion = gatedRegion
+    }
+
+    func open() { state.withLock { $0.opened = true } }
+
+    func waitUntilGatedFetchStarts() async {
+        while !state.withLock({ $0.started }) { await Task.yield() }
+    }
+
+    func search(_ query: String) async throws -> [TMDBSearchResult] { [] }
+    func movie(id: Int) async throws -> TMDBMovie { throw TMDBError.httpStatus(404) }
+    func show(id: Int) async throws -> TMDBShowDetails { throw TMDBError.httpStatus(404) }
+    func providerCatalog(region: String) async throws -> [ProviderInfo] { [] }
+
+    func watchProviders(for key: TitleKey, region: String) async throws -> WatchProviderData {
+        if region == gatedRegion {
+            state.withLock { $0.started = true }
+            while !state.withLock({ $0.opened }) { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let netflix = ProviderInfo(id: 8, name: "Netflix", logoPath: nil, displayPriority: 0)
+        return WatchProviderData(region: region, fetchedAt: .now, providers: [netflix], link: nil)
+    }
 }

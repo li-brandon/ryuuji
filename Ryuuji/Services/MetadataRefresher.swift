@@ -16,6 +16,11 @@ actor MetadataRefresher {
 
     private static let logger = Logger(subsystem: "moe.ryuuji.Ryuuji", category: "refresh")
 
+    /// The region of the most recent provider refresh request. Provider refreshes overlap
+    /// while fetching, so results for any other region are superseded and dropped rather
+    /// than overwriting the single-region cache.
+    private var currentProviderRegion: String?
+
     /// Refreshes every title due under the title-metadata spec: shows that aren't Ended or
     /// Canceled, plus shows not refreshed in 7 days (or never, or with unreadable cache).
     /// Then refreshes provider data for every title, movie or show, whose cache is due.
@@ -37,6 +42,9 @@ actor MetadataRefresher {
     /// after the region setting changes.
     @discardableResult
     func refreshDueProviders(client: any TMDBClient, region: String, now: Date = .now) async -> RefreshReport {
+        // Claim the region before filtering, so even a pass with nothing due supersedes
+        // in-flight fetches for another region.
+        currentProviderRegion = region
         let titles = (try? modelContext.fetch(FetchDescriptor<Title>())) ?? []
         let due = titles.filter { Self.isProviderDue($0, region: region, now: now) }.map(TitleKey.init)
         return await refreshProviders(due, client: client, region: region, now: now)
@@ -45,8 +53,13 @@ actor MetadataRefresher {
     /// Re-fetches provider data for specific titles. A failure keeps that title's cache.
     @discardableResult
     func refreshProviders(_ keys: [TitleKey], client: any TMDBClient, region: String, now: Date = .now) async -> RefreshReport {
+        currentProviderRegion = region
         guard !keys.isEmpty else { return RefreshReport() }
         let results = await Self.fetchAll(keys) { try await client.watchProviders(for: $0, region: region) }
+        guard currentProviderRegion == region else {
+            Self.logger.info("Dropped provider results for \(region, privacy: .public): region changed while fetching")
+            return RefreshReport()
+        }
 
         var report = RefreshReport()
         for (key, result) in results {

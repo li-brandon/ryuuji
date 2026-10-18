@@ -11,6 +11,9 @@ struct WhereToWatchSettingsView: View {
     @State private var loadFailed = false
     @State private var isLoading = false
     @State private var search = ""
+    /// Identifies the newest catalog load; older loads (a previous region, an earlier Retry)
+    /// must not touch the list, error, or loading state when they finish.
+    @State private var loadID = UUID()
 
     private var myServices: Set<Int> { WhereToWatch.decodeServices(myServicesRaw) }
 
@@ -99,17 +102,25 @@ struct WhereToWatchSettingsView: View {
 
     /// Shows the cached catalog at once, then replaces it with a fresh one when TMDB answers.
     private func loadCatalog() async {
+        let id = UUID()
+        loadID = id
         let region = region
         catalog = ProviderCatalogCache.load(region: region) ?? []
         loadFailed = false
         isLoading = true
-        defer { isLoading = false }
+        let result: Result<[ProviderInfo], Error>
         do {
-            let fresh = try await services.client.providerCatalog(region: region)
-            guard region == self.region else { return }
+            result = .success(try await services.client.providerCatalog(region: region))
+        } catch {
+            result = .failure(error)
+        }
+        guard id == loadID, !Task.isCancelled else { return }
+        isLoading = false
+        switch result {
+        case .success(let fresh):
             catalog = fresh
             ProviderCatalogCache.save(fresh, region: region)
-        } catch {
+        case .failure:
             loadFailed = catalog.isEmpty
         }
     }
