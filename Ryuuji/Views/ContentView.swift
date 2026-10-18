@@ -21,6 +21,10 @@ struct ContentView: View {
                     }
             }
         }
+        .overlay(alignment: .bottom) {
+            PlaybackSuggestionBanner(style: .floating)
+                .padding(.bottom, 16)
+        }
         .overlay {
             if appState.isQuickAddPresented {
                 QuickAddPanel()

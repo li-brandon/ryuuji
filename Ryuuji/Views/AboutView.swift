@@ -3,6 +3,8 @@ import SwiftUI
 /// About / Settings screen with the TMDB attribution required by its terms.
 struct AboutView: View {
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra = true
+    @AppStorage(PlaybackDetector.enabledKey) private var detectPlayback = false
+    @Environment(PlaybackDetector.self) private var detector
     
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -43,6 +45,23 @@ struct AboutView: View {
                     .font(.headline)
                 Toggle("Show menu bar extra", isOn: $showMenuBarExtra)
                     .help("Show Up Next in the menu bar for quick logging")
+                Toggle("Detect playback", isOn: $detectPlayback)
+                    .help("Suggest logging the episode playing in a browser or player")
+                Text("When on, Ryuuji reads the title of the front tab in Safari, Chrome, Arc, Brave or Edge, or the item playing in VLC or QuickTime, and offers to log a matching episode. macOS asks once per app. Nothing is logged without your click. Netflix, Disney+ and Max don't show episode names in tab titles, so they can't be detected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if detectPlayback, !detector.deniedSources.isEmpty {
+                    Label(
+                        "No access to \(detector.deniedSources.sorted().formatted(.list(type: .and))). Allow it in System Settings › Privacy & Security › Automation.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Divider()
