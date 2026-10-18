@@ -62,7 +62,7 @@ final class RefreshScheduler {
         isRunning = true
         defer { isRunning = false }
         logger.info("Metadata refresh starting (\(reason, privacy: .public))")
-        _ = await refresher.refreshDue(client: client)
+        _ = await refresher.refreshDue(client: client, region: WhereToWatch.region(in: defaults))
         lastRun = .now
     }
 }

@@ -145,6 +145,126 @@ struct MetadataRefresherTests {
         #expect(title.progress(today: Fixtures.today).orphanCount == 1)
     }
 
+    // MARK: Provider data
+
+    func providers(_ region: String, _ names: [(Int, String)], fetchedAt: Date? = nil) -> WatchProviderData {
+        WatchProviderData(
+            region: region,
+            fetchedAt: fetchedAt ?? now,
+            providers: names.enumerated().map { ProviderInfo(id: $1.0, name: $1.1, logoPath: nil, displayPriority: $0) },
+            link: "https://www.themoviedb.org/watch"
+        )
+    }
+
+    func fetch(_ key: TitleKey) throws -> Title {
+        try #require(try TitleRepository.find(tmdbId: key.tmdbId, kind: key.kind, in: ModelContext(container)))
+    }
+
+    @Test func scheduledRefreshFetchesProvidersForMovies() async throws {
+        let key = TitleKey(tmdbId: 50, kind: .movie)
+        context.insert(Title(tmdbId: 50, kind: .movie, name: "Movie"))
+        try context.save()
+        client.update { $0.providers[key] = ["US": providers("US", [(8, "Netflix")])] }
+
+        _ = await refresher().refreshDue(client: client, region: "US", now: now, today: Fixtures.today)
+
+        let data = try #require(try fetch(key).watchProviders)
+        #expect(data.region == "US")
+        #expect(data.providers.map(\.id) == [8])
+        #expect(data.fetchedAt == now)
+    }
+
+    @Test func endedShowsGetProvidersWithoutMetadataRefresh() async throws {
+        let ended = try insertShow(id: 51, episodes: Fixtures.season(1, count: 1), watched: 0, status: .completed, showStatus: .ended)
+        ended.lastRefreshedAt = now
+        try context.save()
+        let key = TitleKey(tmdbId: 51, kind: .show)
+        client.update { $0.providers[key] = ["US": providers("US", [(283, "Crunchyroll")])] }
+
+        let report = await refresher().refreshDue(client: client, region: "US", now: now, today: Fixtures.today)
+
+        #expect(report == RefreshReport())
+        #expect(client.requestCount == 0)
+        #expect(try fetch(key).watchProviders?.providers.map(\.id) == [283])
+    }
+
+    @Test func failedProviderFetchKeepsCacheAndMetadataSucceeds() async throws {
+        let episodes = Fixtures.season(1, count: 1)
+        let title = try insertShow(id: 52, episodes: episodes, watched: 0, status: .watching)
+        let cached = providers("US", [(8, "Netflix")], fetchedAt: now.addingTimeInterval(-2 * 24 * 60 * 60))
+        title.setWatchProviders(cached)
+        try context.save()
+        try client.update {
+            $0.shows[52] = try TMDBBuilder.show(id: 52, episodes: episodes)
+            $0.providersFailing = true
+        }
+
+        let report = await refresher().refreshDue(client: client, region: "US", now: now, today: Fixtures.today)
+
+        #expect(report == RefreshReport(refreshed: 1, failed: 0))
+        #expect(try fetchTitle(52).watchProviders == cached)
+    }
+
+    @Test func providerDueRules() {
+        let title = Title(tmdbId: 53, kind: .movie)
+        #expect(MetadataRefresher.isProviderDue(title, region: "US", now: now))
+
+        title.setWatchProviders(providers("US", [], fetchedAt: now.addingTimeInterval(-60)))
+        #expect(!MetadataRefresher.isProviderDue(title, region: "US", now: now))
+        #expect(MetadataRefresher.isProviderDue(title, region: "GB", now: now))
+
+        title.setWatchProviders(providers("US", [], fetchedAt: now.addingTimeInterval(-24 * 60 * 60)))
+        #expect(MetadataRefresher.isProviderDue(title, region: "US", now: now))
+
+        title.providerDataJSON = Data("not json".utf8)
+        #expect(MetadataRefresher.isProviderDue(title, region: "US", now: now))
+    }
+
+    @Test func regionChangeRefetchesEveryTitle() async throws {
+        let movie = TitleKey(tmdbId: 54, kind: .movie)
+        let show = TitleKey(tmdbId: 55, kind: .show)
+        for key in [movie, show] {
+            let title = Title(tmdbId: key.tmdbId, kind: key.kind)
+            title.setWatchProviders(providers("US", [(8, "Netflix")]))
+            context.insert(title)
+        }
+        try context.save()
+        client.update {
+            $0.providers[movie] = ["GB": providers("GB", [(39, "Now TV")])]
+            $0.providers[show] = ["GB": providers("GB", [(8, "Netflix")])]
+        }
+
+        // Fresh US data is not due in US...
+        #expect(await refresher().refreshDueProviders(client: client, region: "US", now: now) == RefreshReport())
+        // ...but every title is due once the region is GB.
+        let report = await refresher().refreshDueProviders(client: client, region: "GB", now: now)
+
+        #expect(report == RefreshReport(refreshed: 2, failed: 0))
+        #expect(try fetch(movie).watchProviders?.region == "GB")
+        #expect(try fetch(movie).watchProviders?.providers.map(\.id) == [39])
+    }
+
+    @Test func supersededRegionResultsAreDropped() async throws {
+        let key = TitleKey(tmdbId: 56, kind: .movie)
+        let title = Title(tmdbId: 56, kind: .movie)
+        let us = providers("US", [(8, "Netflix")])
+        title.setWatchProviders(us)
+        context.insert(title)
+        try context.save()
+        let gated = GatedProviderClient(gatedRegion: "GB")
+        let refresher = refresher()
+
+        // US → GB starts a GB fetch that stalls...
+        let toGB = Task { await refresher.refreshDueProviders(client: gated, region: "GB", now: now) }
+        await gated.waitUntilGatedFetchStarts()
+        // ...then GB → US: US data is fresh, so nothing is due, but US becomes current.
+        #expect(await refresher.refreshDueProviders(client: gated, region: "US", now: now) == RefreshReport())
+        gated.open()
+
+        #expect(await toGB.value == RefreshReport())
+        #expect(try fetch(key).watchProviders == us)
+    }
+
     @Test func atMostFourRequestsInFlight() async throws {
         let probe = ConcurrencyProbeClient()
         for id in 100..<110 {
@@ -170,5 +290,42 @@ nonisolated final class ConcurrencyProbeClient: TMDBClient, Sendable {
         try await Task.sleep(for: .milliseconds(50))
         counts.withLock { $0.current -= 1 }
         return try TMDBBuilder.show(id: id, episodes: Fixtures.season(1, count: 1))
+    }
+
+    func watchProviders(for key: TitleKey, region: String) async throws -> WatchProviderData {
+        WatchProviderData(region: region, fetchedAt: .now, providers: [], link: nil)
+    }
+
+    func providerCatalog(region: String) async throws -> [ProviderInfo] { [] }
+}
+
+/// Answers every provider request with one Netflix entry, except that requests for
+/// `gatedRegion` wait until `open()` is called.
+nonisolated final class GatedProviderClient: TMDBClient, Sendable {
+    let gatedRegion: String
+    private let state = Mutex((started: false, opened: false))
+
+    init(gatedRegion: String) {
+        self.gatedRegion = gatedRegion
+    }
+
+    func open() { state.withLock { $0.opened = true } }
+
+    func waitUntilGatedFetchStarts() async {
+        while !state.withLock({ $0.started }) { await Task.yield() }
+    }
+
+    func search(_ query: String) async throws -> [TMDBSearchResult] { [] }
+    func movie(id: Int) async throws -> TMDBMovie { throw TMDBError.httpStatus(404) }
+    func show(id: Int) async throws -> TMDBShowDetails { throw TMDBError.httpStatus(404) }
+    func providerCatalog(region: String) async throws -> [ProviderInfo] { [] }
+
+    func watchProviders(for key: TitleKey, region: String) async throws -> WatchProviderData {
+        if region == gatedRegion {
+            state.withLock { $0.started = true }
+            while !state.withLock({ $0.opened }) { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let netflix = ProviderInfo(id: 8, name: "Netflix", logoPath: nil, displayPriority: 0)
+        return WatchProviderData(region: region, fetchedAt: .now, providers: [netflix], link: nil)
     }
 }

@@ -102,6 +102,7 @@ private struct TitleDetailContent: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                WhereToWatchSection(data: title.watchProviders)
                 if refreshFailed {
                     Label("Couldn't refresh from TMDB. Showing cached data.", systemImage: "exclamationmark.triangle")
                         .font(.caption)
@@ -174,6 +175,25 @@ private struct TitleDetailContent: View {
             let report = await services.refresh(key)
             refreshFailed = report.failed > 0
             isRefreshing = false
+        }
+    }
+}
+
+/// Medium badges with the JustWatch link under them; nothing when no provider matches.
+private struct WhereToWatchSection: View {
+    let data: WatchProviderData?
+
+    @AppStorage(WhereToWatch.regionKey) private var region = WhereToWatch.defaultRegion
+    @AppStorage(WhereToWatch.myServicesKey) private var myServicesRaw = ""
+
+    var body: some View {
+        let badges = ProviderBadges.make(data, region: region, myServices: WhereToWatch.decodeServices(myServicesRaw))
+        if !badges.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ProviderBadgeRow(data: data, size: .medium)
+                JustWatchAttribution(style: .link(data?.link.flatMap(URL.init(string:))))
+            }
+            .padding(.top, 2)
         }
     }
 }

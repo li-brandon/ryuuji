@@ -83,24 +83,3 @@ nonisolated enum SchemaV1: VersionedSchema {
         }
     }
 }
-
-nonisolated enum RyuujiMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [SchemaV1.self] }
-    static var stages: [MigrationStage] { [] }
-}
-
-typealias Title = SchemaV1.Title
-typealias WatchEvent = SchemaV1.WatchEvent
-
-nonisolated enum RyuujiStore {
-    /// `storeURL` overrides the default on-disk location (debug launch flag only).
-    static func makeContainer(inMemory: Bool = false, storeURL: URL? = nil) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV1.self)
-        let configuration = if let storeURL, !inMemory {
-            ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
-        } else {
-            ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none)
-        }
-        return try ModelContainer(for: schema, migrationPlan: RyuujiMigrationPlan.self, configurations: configuration)
-    }
-}
