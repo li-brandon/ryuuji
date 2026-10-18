@@ -78,6 +78,11 @@ struct WhereToWatchSettingsView: View {
                 .toggleStyle(.checkbox)
             }
             .listStyle(.bordered)
+            .overlay {
+                if filtered.isEmpty {
+                    Text("No services match “\(search)”.").foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
