@@ -50,6 +50,7 @@ struct UpNextView: View {
                     }
                 }
                 .animation(.default, value: entries.map(\.id))
+                .justWatchFooter(for: entries.map(\.title))
             }
         }
         .navigationTitle("Up Next")
@@ -82,6 +83,7 @@ private struct UpNextRow: View {
                     .foregroundStyle(.tertiary)
             }
             Spacer()
+            ProviderBadgeRow(data: title.watchProviders)
             Button {
                 withAnimation {
                     watchLog.log(next, of: title, undoManager: undoManager)

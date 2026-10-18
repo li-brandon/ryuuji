@@ -47,7 +47,15 @@ struct RyuujiApp: App {
         .windowStyle(.hiddenTitleBar)
 
         Settings {
-            AboutView()
+            TabView {
+                Tab("Where to Watch", systemImage: "play.tv") {
+                    WhereToWatchSettingsView()
+                }
+                Tab("About", systemImage: "info.circle") {
+                    AboutView()
+                }
+            }
+            .environment(services)
         }
 
         MenuBarExtra("Ryuuji", systemImage: "play.square.stack", isInserted: $showMenuBarExtra) {

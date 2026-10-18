@@ -76,8 +76,21 @@ final class AppServices {
         self.scheduler = RefreshScheduler(refresher: refresher, client: client)
     }
 
-    /// Refreshes one title on demand from its detail view.
+    /// Refreshes one title on demand from its detail view, provider data included. The
+    /// report counts metadata only; a failed provider fetch keeps the cached providers.
     func refresh(_ key: TitleKey) async -> RefreshReport {
-        await refresher.refresh([key], client: client)
+        let report = await refresher.refresh([key], client: client)
+        await refreshProviders(key)
+        return report
+    }
+
+    /// Fetches one title's provider data, e.g. right after it is added.
+    func refreshProviders(_ key: TitleKey) async {
+        await refresher.refreshProviders([key], client: client, region: WhereToWatch.region(in: .standard))
+    }
+
+    /// Fetches provider data for the new region right away, after the region setting changes.
+    func regionChanged(to region: String) async {
+        await refresher.refreshDueProviders(client: client, region: region)
     }
 }

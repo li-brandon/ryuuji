@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 import Synchronization
 
-nonisolated extension SchemaV1.Title {
+nonisolated extension SchemaV2.Title {
     var kind: Kind {
         Kind(rawValue: kindRaw) ?? .show
     }
@@ -39,7 +39,16 @@ nonisolated extension SchemaV1.Title {
         metadataRevision += 1
     }
 
-    var eventList: [SchemaV1.WatchEvent] {
+    /// Cached flatrate providers, or nil if never fetched or unreadable.
+    var watchProviders: WatchProviderData? {
+        WatchProviderData.decode(providerDataJSON)
+    }
+
+    func setWatchProviders(_ data: WatchProviderData) {
+        providerDataJSON = data.encoded()
+    }
+
+    var eventList: [SchemaV2.WatchEvent] {
         events ?? []
     }
 
@@ -62,7 +71,7 @@ nonisolated extension SchemaV1.Title {
     }
 }
 
-nonisolated extension SchemaV1.WatchEvent {
+nonisolated extension SchemaV2.WatchEvent {
     var ref: EventRef {
         EventRef(season: season, episode: episode, tmdbEpisodeId: tmdbEpisodeId, watchedAt: watchedAt)
     }
@@ -83,7 +92,7 @@ nonisolated final class MetadataDecodeCache: Sendable {
 
     private let storage = Mutex<[Key: [SeasonInfo]]>([:])
 
-    func seasons(for title: SchemaV1.Title) -> [SeasonInfo] {
+    func seasons(for title: SchemaV2.Title) -> [SeasonInfo] {
         let key = Key(id: title.persistentModelID, revision: title.metadataRevision)
         if let cached = storage.withLock({ $0[key] }) {
             return cached
@@ -95,7 +104,7 @@ nonisolated final class MetadataDecodeCache: Sendable {
 }
 
 nonisolated extension TitleKey {
-    init(_ title: SchemaV1.Title) {
+    init(_ title: SchemaV2.Title) {
         self.init(tmdbId: title.tmdbId, kind: title.kind)
     }
 }

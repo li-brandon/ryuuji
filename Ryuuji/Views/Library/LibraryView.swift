@@ -92,6 +92,7 @@ struct LibraryView: View {
                     }
                 }
                 .listStyle(.plain)
+                .justWatchFooter(for: visible)
             }
         }
         .navigationTitle("Library")
@@ -214,6 +215,7 @@ private struct LibraryRow: View {
                     .foregroundStyle(.yellow)
                     .labelStyle(.titleAndIcon)
             }
+            ProviderBadgeRow(data: title.watchProviders)
             if title.kind == .show {
                 let progress = title.progress(today: today)
                 Text("\(progress.watchedAiredRegularCount)/\(progress.airedRegular.count)")

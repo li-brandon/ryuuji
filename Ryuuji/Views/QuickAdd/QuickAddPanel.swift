@@ -213,7 +213,8 @@ struct QuickAddPanel: View {
                 switch try await services.adder.add(item, status: status, undoManager: undoManager) {
                 case .added:
                     // Stay open so several titles can be added in a row; the row now shows "In list".
-                    break
+                    // Provider data is best-effort, so it doesn't hold up the add.
+                    Task { await services.refreshProviders(item.key) }
                 case .existing(let title):
                     close()
                     appState.sidebar = appState.sidebar ?? .upNext
