@@ -30,6 +30,9 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
         /// Per-title providers by region. A missing entry returns empty providers.
         var providers: [TitleKey: [String: WatchProviderData]] = [:]
         var catalogs: [String: [ProviderInfo]] = [:]
+        /// Discover pages, keyed by page number; every season gets the same pages.
+        var discoverPages: [Int: TMDBDiscoverResponse] = [:]
+        var discoverRequests: [(season: AnimeSeason, page: Int)] = []
         var failing = false
         /// Fails provider requests only, so metadata and provider failures can be tested apart.
         var providersFailing = false
@@ -59,6 +62,16 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
             if s.failing { throw TMDBError.httpStatus(503) }
             guard let movie = s.movies[id] else { throw TMDBError.httpStatus(404) }
             return movie
+        }
+    }
+
+    func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse {
+        try state.withLock { s in
+            s.requestCount += 1
+            s.discoverRequests.append((season, page))
+            if s.failing { throw TMDBError.httpStatus(503) }
+            guard let response = s.discoverPages[page] else { throw TMDBError.httpStatus(404) }
+            return response
         }
     }
 

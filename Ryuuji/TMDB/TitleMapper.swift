@@ -6,23 +6,31 @@ nonisolated struct SearchItem: Hashable, Identifiable, Sendable {
     var kind: Kind
     var name: String
     var year: String?
+    /// Release (movies) or first-air (shows) date, "yyyy-MM-dd".
+    var date: String?
     var posterPath: String?
     var isAnime: Bool
 
     var id: String { "\(kind.rawValue)-\(tmdbId)" }
     var key: TitleKey { TitleKey(tmdbId: tmdbId, kind: kind) }
 
+    /// A multi-search result; nil for people and other non-title results.
     init?(_ result: TMDBSearchResult) {
-        let kind: Kind
         switch result.mediaType {
-        case "movie": kind = .movie
-        case "tv": kind = .show
+        case "movie": self.init(result, kind: .movie)
+        case "tv": self.init(result, kind: .show)
         default: return nil
         }
+    }
+
+    /// A result whose kind is known from the endpoint, e.g. `/discover/tv`.
+    init(_ result: TMDBSearchResult, kind: Kind) {
         self.tmdbId = result.id
         self.kind = kind
         self.name = (kind == .movie ? result.title : result.name) ?? result.name ?? result.title ?? "Untitled"
-        self.year = AirDate.year(from: kind == .movie ? result.releaseDate : result.firstAirDate)
+        let date = (kind == .movie ? result.releaseDate : result.firstAirDate).flatMap { $0.isEmpty ? nil : $0 }
+        self.year = AirDate.year(from: date)
+        self.date = date
         self.posterPath = result.posterPath
         self.isAnime = AnimeClassifier.isAnime(
             genreIds: result.genreIds ?? [],

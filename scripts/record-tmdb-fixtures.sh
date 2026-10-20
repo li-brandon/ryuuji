@@ -28,6 +28,9 @@ fetch "tv/120089/watch/providers?language=en-US" tv-120089-watch-providers.json
 fetch "watch/providers/movie?language=en-US&watch_region=US" watch-providers-movie-US.json
 fetch "watch/providers/tv?language=en-US&watch_region=US" watch-providers-tv-US.json
 
+# Seasonal chart: TV anime premiering in Fall 2025 (LIB-294).
+fetch "discover/tv?first_air_date.gte=2025-10-01&first_air_date.lte=2025-12-31&include_adult=false&language=en-US&page=1&sort_by=popularity.desc&with_genres=16&with_origin_country=JP" discover-tv-anime-2025-fall.json
+
 # Season batch for the same show, using whatever seasons TMDB lists.
 SEASONS=$(python3 -c "import json;print(','.join('season/%d' % s['season_number'] for s in json.load(open('$OUT/tv-120089.json'))['seasons']))")
 fetch "tv/120089?language=en-US&append_to_response=$SEASONS" tv-120089-seasons.json

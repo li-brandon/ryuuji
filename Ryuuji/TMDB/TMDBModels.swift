@@ -11,6 +11,13 @@ nonisolated struct TMDBSearchResponse: Decodable, Sendable {
     let results: [TMDBSearchResult]
 }
 
+/// A `/discover/tv` page. Results share the search result shape, minus `media_type`.
+nonisolated struct TMDBDiscoverResponse: Decodable, Sendable {
+    let page: Int
+    let results: [TMDBSearchResult]
+    let totalPages: Int
+}
+
 nonisolated struct TMDBSearchResult: Decodable, Hashable, Sendable {
     let id: Int
     let mediaType: String?
