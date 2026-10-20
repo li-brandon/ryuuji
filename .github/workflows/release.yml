@@ -1,0 +1,107 @@
+name: Release
+
+# Started by pushing a vX.Y.Z tag; scripts/release.sh does the bump, tag, and push.
+on:
+  push:
+    tags: ['v*.*.*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  PROJECT: Ryuuji.xcodeproj
+  SCHEME: Ryuuji
+  DESTINATION: platform=macOS
+  DERIVED_DATA: DerivedData
+  XCODE_VERSION: '27'
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: xcode-27  # public-preview macOS 27 image; deployment target is macOS 27.0
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Select Xcode
+        run: |
+          if [ -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
+            XCODE_APP="/Applications/Xcode_${XCODE_VERSION}.app"
+          else
+            XCODE_APP="$(ls -d /Applications/Xcode_"${XCODE_VERSION}"*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+
+          XCODE_MAJOR="$(xcodebuild -version | awk 'NR == 1 { split($2, v, "."); print v[1] }')"
+          if [ "$XCODE_MAJOR" != "$XCODE_VERSION" ]; then
+            echo "::error title=Wrong Xcode::Expected Xcode ${XCODE_VERSION}.x but got Xcode ${XCODE_MAJOR:-unknown}"
+            exit 1
+          fi
+
+      - name: Check tag matches project version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PROJECT_VERSION="$(sed -n 's/.*MARKETING_VERSION = \(.*\);/\1/p' "$PROJECT/project.pbxproj" | sort -u)"
+          if [ "$PROJECT_VERSION" != "$VERSION" ]; then
+            echo "::error title=Version mismatch::Tag $GITHUB_REF_NAME but MARKETING_VERSION is $PROJECT_VERSION. Cut releases with scripts/release.sh."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Write secrets config
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: |
+          if [ -z "$TMDB_TOKEN" ]; then
+            echo "::error title=Missing TMDB_TOKEN::Add the repository secret: gh secret set TMDB_TOKEN"
+            exit 1
+          fi
+          printf 'TMDB_TOKEN = %s\n' "$TMDB_TOKEN" > Config/Secrets.xcconfig
+
+      - name: Test
+        run: |
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "$DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -only-testing:RyuujiTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=''
+
+      # Ad-hoc signed (no Apple Developer account), so the sandbox entitlements apply
+      # but Gatekeeper asks the user to approve the app on first launch.
+      - name: Build Release
+        run: |
+          xcodebuild build \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "$DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA"
+          codesign --verify --deep --strict "$DERIVED_DATA/Build/Products/Release/Ryuuji.app"
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          ZIP="dist/Ryuuji-$VERSION.zip"
+          ditto -c -k --keepParent "$DERIVED_DATA/Build/Products/Release/Ryuuji.app" "$ZIP"
+          (cd dist && shasum -a 256 "Ryuuji-$VERSION.zip" > "Ryuuji-$VERSION.zip.sha256")
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "Ryuuji $VERSION" \
+            --generate-notes
