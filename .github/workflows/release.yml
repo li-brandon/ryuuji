@@ -56,15 +56,9 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Write secrets config
-        env:
-          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
-        run: |
-          if [ -z "$TMDB_TOKEN" ]; then
-            echo "::error title=Missing TMDB_TOKEN::Add the repository secret: gh secret set TMDB_TOKEN"
-            exit 1
-          fi
-          printf 'TMDB_TOKEN = %s\n' "$TMDB_TOKEN" > Config/Secrets.xcconfig
+      # Releases ship without a TMDB token; each user adds their own in Settings.
+      - name: Prepare secrets config
+        run: cp Config/Secrets.example.xcconfig Config/Secrets.xcconfig
 
       - name: Test
         run: |
@@ -89,6 +83,9 @@ jobs:
             -destination "$DESTINATION" \
             -derivedDataPath "$DERIVED_DATA"
           codesign --verify --deep --strict "$DERIVED_DATA/Build/Products/Release/Ryuuji.app"
+
+      - name: Check no token is bundled
+        run: scripts/check-no-token.sh "$DERIVED_DATA/Build/Products/Release/Ryuuji.app"
 
       - name: Package
         run: |

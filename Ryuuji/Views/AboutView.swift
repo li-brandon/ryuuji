@@ -5,6 +5,7 @@ struct AboutView: View {
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra = true
     @AppStorage(PlaybackDetector.enabledKey) private var detectPlayback = false
     @Environment(PlaybackDetector.self) private var detector
+    @Environment(AppServices.self) private var services
     
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -68,12 +69,13 @@ struct AboutView: View {
 
             Divider()
 
+            let hasToken = services.credentials.source != .none
             Label(
-                AppConfig.tmdbToken == nil ? "No TMDB token configured. Search is unavailable." : "TMDB token configured.",
-                systemImage: AppConfig.tmdbToken == nil ? "exclamationmark.triangle" : "checkmark.seal"
+                hasToken ? "TMDB token configured." : "No TMDB token yet. Add yours in Settings › TMDB.",
+                systemImage: hasToken ? "checkmark.seal" : "exclamationmark.triangle"
             )
             .font(.caption)
-            .foregroundStyle(AppConfig.tmdbToken == nil ? .orange : .secondary)
+            .foregroundStyle(hasToken ? Color.secondary : .orange)
         }
         .padding(28)
         .frame(width: 400)

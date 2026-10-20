@@ -8,8 +8,6 @@ struct RyuujiApp: App {
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra = true
 
     init() {
-        AppConfig.logTokenPresence()
-
         // Keep posters available offline after first load (design D10).
         URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024, diskCapacity: 200 * 1024 * 1024)
 
@@ -23,7 +21,10 @@ struct RyuujiApp: App {
         let appState = AppState()
         DebugLaunch.configure(appState)
         _appState = State(initialValue: appState)
-        _services = State(initialValue: AppServices(container: container, client: LiveTMDBClient(token: AppConfig.tmdbToken)))
+        let credentials = TMDBCredentials()
+        AppConfig.logTokenSource(credentials.source)
+        let client = LiveTMDBClient(token: { credentials.token })
+        _services = State(initialValue: AppServices(container: container, client: client, credentials: credentials))
     }
 
     var body: some Scene {
@@ -44,6 +45,7 @@ struct RyuujiApp: App {
 
         Window("About Ryuuji", id: "about") {
             AboutView()
+                .environment(services)
                 .environment(services.detector)
         }
         .windowResizability(.contentSize)
@@ -51,6 +53,9 @@ struct RyuujiApp: App {
 
         Settings {
             TabView {
+                Tab("TMDB", systemImage: "key") {
+                    TMDBSettingsView()
+                }
                 Tab("Where to Watch", systemImage: "play.tv") {
                     WhereToWatchSettingsView()
                 }

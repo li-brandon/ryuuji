@@ -11,6 +11,11 @@ nonisolated struct TMDBSearchResponse: Decodable, Sendable {
     let results: [TMDBSearchResult]
 }
 
+/// `/authentication`, used to check a token before saving it.
+nonisolated struct TMDBAuthenticationResponse: Decodable, Sendable {
+    let success: Bool
+}
+
 /// A `/discover/tv` page. Results share the search result shape, minus `media_type`.
 nonisolated struct TMDBDiscoverResponse: Decodable, Sendable {
     let page: Int

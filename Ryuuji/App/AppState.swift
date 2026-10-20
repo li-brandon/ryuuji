@@ -66,15 +66,17 @@ final class AppState {
 final class AppServices {
     let container: ModelContainer
     let client: any TMDBClient
+    let credentials: TMDBCredentials
     let watchLog: WatchLogService
     let adder: TitleAdder
     let refresher: MetadataRefresher
     let scheduler: RefreshScheduler
     let detector: PlaybackDetector
 
-    init(container: ModelContainer, client: any TMDBClient) {
+    init(container: ModelContainer, client: any TMDBClient, credentials: TMDBCredentials) {
         self.container = container
         self.client = client
+        self.credentials = credentials
         let watchLog = WatchLogService(context: container.mainContext)
         self.watchLog = watchLog
         self.adder = TitleAdder(context: container.mainContext, client: client, watchLog: watchLog)
