@@ -326,4 +326,98 @@ struct WatchLogServiceTests {
         #expect(movie.eventList.count == 1)
         #expect(movie.status == .completed)
     }
+
+    // MARK: Guided rewatch (LIB-293)
+
+    func finishedShow(_ count: Int = 3, showStatus: ShowStatus = .ended) -> (Title, [EpisodeInfo]) {
+        let episodes = Fixtures.season(1, count: count)
+        let show = makeShow(episodes, showStatus: showStatus)
+        service.bulkMark(.all, of: show, undoManager: nil)
+        return (show, episodes)
+    }
+
+    @Test func startRewatchOnlyForFullyWatchedShows() {
+        let (done, _) = finishedShow()
+        #expect(done.status == .completed)
+        #expect(service.canStartRewatch(done))
+
+        let episodes = Fixtures.season(1, count: 3)
+        let partial = makeShow(episodes)
+        service.log(episodes[0], of: partial, undoManager: nil)
+        #expect(!service.canStartRewatch(partial))
+        service.startRewatch(partial, undoManager: nil)
+        #expect(partial.status == .watching)
+
+        #expect(!service.canStartRewatch(makeMovie()))
+    }
+
+    @Test func startRewatchSetsRewatchingAndUndoes() {
+        let (show, _) = finishedShow()
+        let undo = makeUndoManager()
+        service.startRewatch(show, undoManager: undo)
+        #expect(show.status == .rewatching)
+        #expect(show.progress(today: Fixtures.today).rewatch?.number == 1)
+        undo.undo()
+        #expect(show.status == .completed)
+    }
+
+    @Test func loggingDuringRewatchKeepsStatusUntilPassEnds() {
+        let (show, episodes) = finishedShow(showStatus: .ended)
+        service.startRewatch(show, undoManager: nil)
+
+        service.log(episodes[0], of: show, undoManager: nil)
+        service.log(episodes[1], of: show, undoManager: nil)
+        #expect(show.status == .rewatching)
+        #expect(show.progress(today: Fixtures.today).rewatch?.next == episodes[2])
+
+        service.log(episodes[2], of: show, undoManager: nil)
+        #expect(show.status == .completed)
+        #expect(show.progress(today: Fixtures.today).rewatchCount(of: episodes[2]) == 1)
+    }
+
+    @Test func finishingRewatchOfReturningShowRestoresCaughtUp() {
+        let (show, episodes) = finishedShow(2, showStatus: .returning)
+        #expect(show.status == .caughtUp)
+        service.startRewatch(show, undoManager: nil)
+        episodes.forEach { service.log($0, of: show, undoManager: nil) }
+        #expect(show.status == .caughtUp)
+    }
+
+    @Test func secondRewatchIsNumberTwo() {
+        let (show, episodes) = finishedShow(2)
+        service.startRewatch(show, undoManager: nil)
+        episodes.forEach { service.log($0, of: show, undoManager: nil) }
+        service.startRewatch(show, undoManager: nil)
+        #expect(show.status == .rewatching)
+        #expect(show.progress(today: Fixtures.today).rewatch?.number == 2)
+    }
+
+    @Test func undoingTheFinalRewatchLogResumesTheRewatch() {
+        let (show, episodes) = finishedShow(2)
+        service.startRewatch(show, undoManager: nil)
+        service.log(episodes[0], of: show, undoManager: nil)
+        let undo = makeUndoManager()
+        service.log(episodes[1], of: show, undoManager: undo)
+        #expect(show.status == .completed)
+        undo.undo()
+        #expect(show.status == .rewatching)
+        #expect(show.progress(today: Fixtures.today).rewatch?.next == episodes[1])
+    }
+
+    @Test func stopRewatchRestoresStatusAndKeepsEvents() throws {
+        let (show, episodes) = finishedShow()
+        service.startRewatch(show, undoManager: nil)
+        service.log(episodes[0], of: show, undoManager: nil)
+        let before = try eventCount()
+        service.stopRewatch(show, undoManager: nil)
+        #expect(show.status == .completed)
+        #expect(try eventCount() == before)
+    }
+
+    @Test func unmarkDuringRewatchKeepsRewatching() {
+        let (show, episodes) = finishedShow()
+        service.startRewatch(show, undoManager: nil)
+        service.unmark(episodes[2], of: show, undoManager: nil)
+        #expect(show.status == .rewatching)
+    }
 }

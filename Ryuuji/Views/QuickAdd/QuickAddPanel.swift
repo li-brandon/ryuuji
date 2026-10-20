@@ -153,7 +153,7 @@ struct QuickAddPanel: View {
     /// Invisible buttons that give ⌘1–⌘6 to "add selected with status".
     private var statusShortcuts: some View {
         ZStack {
-            ForEach(Array(ListStatus.allCases.enumerated()), id: \.element) { index, status in
+            ForEach(Array(ListStatus.manualCases.enumerated()), id: \.element) { index, status in
                 Button("") { addSelected(as: status) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
@@ -213,7 +213,8 @@ struct QuickAddPanel: View {
                 switch try await services.adder.add(item, status: status, undoManager: undoManager) {
                 case .added:
                     // Stay open so several titles can be added in a row; the row now shows "In list".
-                    break
+                    // Provider data is best-effort, so it doesn't hold up the add.
+                    Task { await services.refreshProviders(item.key) }
                 case .existing(let title):
                     close()
                     appState.sidebar = appState.sidebar ?? .upNext
@@ -277,7 +278,7 @@ private struct QuickAddRow: View {
                     .foregroundStyle(.green)
             } else {
                 Menu {
-                    ForEach(ListStatus.allCases) { status in
+                    ForEach(ListStatus.manualCases) { status in
                         Button(status.label) { add(status) }
                     }
                 } label: {

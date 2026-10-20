@@ -6,6 +6,8 @@ nonisolated enum StatusTrigger: Sendable {
     case unmark
     /// A metadata refresh.
     case refresh
+    /// A rewatch pass finished or was stopped.
+    case endRewatch
 }
 
 /// The automatic status rules from the list-status spec.
@@ -19,6 +21,11 @@ nonisolated enum StatusEngine {
     ) -> ListStatus {
         switch trigger {
         case .log:
+            // A rewatch keeps its status until the pass finishes (`endRewatch`).
+            guard current != .rewatching else { return current }
+            return fromProgress(current: current, kind: kind, progress: progress, showStatus: showStatus)
+
+        case .endRewatch:
             return fromProgress(current: current, kind: kind, progress: progress, showStatus: showStatus)
 
         case .refresh:

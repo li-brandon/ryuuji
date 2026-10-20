@@ -106,7 +106,7 @@ private struct MenuBarRow: View {
                 Text(entry.title.name)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
-                Text(entry.next.code)
+                Text(entry.rewatchNumber.map { "\(entry.next.code) · Rewatch #\($0)" } ?? entry.next.code)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

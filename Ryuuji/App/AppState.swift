@@ -6,12 +6,14 @@ enum SidebarItem: Hashable, CaseIterable {
     case upNext
     case library
     case history
+    case stats
 
     var label: String {
         switch self {
         case .upNext: "Up Next"
         case .library: "Library"
         case .history: "History"
+        case .stats: "Stats"
         }
     }
 
@@ -20,6 +22,7 @@ enum SidebarItem: Hashable, CaseIterable {
         case .upNext: "play.square.stack"
         case .library: "books.vertical"
         case .history: "clock.arrow.circlepath"
+        case .stats: "chart.bar.xaxis"
         }
     }
 }
@@ -78,8 +81,21 @@ final class AppServices {
         self.detector = PlaybackDetector(context: container.mainContext, watchLog: watchLog)
     }
 
-    /// Refreshes one title on demand from its detail view.
+    /// Refreshes one title on demand from its detail view, provider data included. The
+    /// report counts metadata only; a failed provider fetch keeps the cached providers.
     func refresh(_ key: TitleKey) async -> RefreshReport {
-        await refresher.refresh([key], client: client)
+        let report = await refresher.refresh([key], client: client)
+        await refreshProviders(key)
+        return report
+    }
+
+    /// Fetches one title's provider data, e.g. right after it is added.
+    func refreshProviders(_ key: TitleKey) async {
+        await refresher.refreshProviders([key], client: client, region: WhereToWatch.region(in: .standard))
+    }
+
+    /// Fetches provider data for the new region right away, after the region setting changes.
+    func regionChanged(to region: String) async {
+        await refresher.refreshDueProviders(client: client, region: region)
     }
 }

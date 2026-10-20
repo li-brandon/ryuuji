@@ -17,6 +17,9 @@ nonisolated struct Progress: Sendable {
 
     var hasAiredRegular: Bool { !airedRegular.isEmpty }
 
+    /// The current rewatch pass, derived from watch counts (nil when nothing aired is watched).
+    var rewatch: RewatchProgress? { RewatchProgress(self) }
+
     func watchCount(of episode: EpisodeInfo) -> Int { watchCounts[episode.tmdbId] ?? 0 }
     func isWatched(_ episode: EpisodeInfo) -> Bool { watchCount(of: episode) > 0 }
     func rewatchCount(of episode: EpisodeInfo) -> Int { max(0, watchCount(of: episode) - 1) }
@@ -47,6 +50,33 @@ nonisolated struct Progress: Sendable {
             orphanCount: orphans,
             eventCount: events.count
         )
+    }
+}
+
+/// A rewatch pass over a show (LIB-293), derived purely from watch counts so no extra state
+/// is stored. The pass covers the aired regular episodes watched at least once; with `n` the
+/// lowest watch count among them, the current pass is rewatch #n and an episode is done in it
+/// once its count exceeds `n`. When every episode is done, `n` rises: the pass is finished.
+nonisolated struct RewatchProgress: Sendable {
+    /// 1 for the first rewatch, 2 for the second, and so on.
+    let number: Int
+    /// Episodes in the pass, in season/episode order.
+    let episodes: [EpisodeInfo]
+    /// The first episode not yet watched in this pass.
+    let next: EpisodeInfo?
+    /// Episodes already watched in this pass.
+    let watchedCount: Int
+
+    var remaining: Int { episodes.count - watchedCount }
+
+    init?(_ progress: Progress) {
+        let episodes = progress.airedRegular.filter(progress.isWatched)
+        guard let lowest = episodes.map(progress.watchCount(of:)).min() else { return nil }
+        let pending = episodes.filter { progress.watchCount(of: $0) == lowest }
+        self.number = lowest
+        self.episodes = episodes
+        self.next = pending.first
+        self.watchedCount = episodes.count - pending.count
     }
 }
 
