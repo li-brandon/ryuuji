@@ -35,7 +35,7 @@ struct HistoryView: View {
     }
 }
 
-/// Precomputed grouping, rewatch flags, and episode names for one render.
+/// Precomputed grouping, rewatch numbers, and episode names for one render.
 struct HistoryModel {
     struct Day: Identifiable {
         let start: Date
@@ -63,7 +63,8 @@ struct HistoryModel {
     }
 
     let days: [Day]
-    private let rewatches: Set<UUID>
+    /// Rewatch number per event uid: 1 for the second watch of an episode, 2 for the third…
+    private let rewatchNumbers: [UUID: Int]
 
     init(events: [WatchEvent]) {
         let calendar = Calendar.current
@@ -98,24 +99,28 @@ struct HistoryModel {
         flush()
         self.days = days
 
-        // A rewatch is any event that isn't the earliest for its episode (or movie).
+        // A rewatch is any event that isn't the earliest for its episode (or movie); the
+        // n-th later watch is rewatch #n.
         struct Key: Hashable {
             var title: PersistentIdentifier?
             var episode: String
         }
-        var earliest: [Key: WatchEvent] = [:]
-        for event in events {
+        let byEpisode = Dictionary(grouping: events) { event in
             let episode = event.tmdbEpisodeId.map(String.init) ?? "\(event.season ?? -1)x\(event.episode ?? -1)"
-            let key = Key(title: event.title?.persistentModelID, episode: episode)
-            if let current = earliest[key], current.watchedAt <= event.watchedAt { continue }
-            earliest[key] = event
+            return Key(title: event.title?.persistentModelID, episode: episode)
         }
-        let firsts = Set(earliest.values.map(\.uid))
-        self.rewatches = Set(events.map(\.uid)).subtracting(firsts)
+        var rewatchNumbers: [UUID: Int] = [:]
+        for group in byEpisode.values where group.count > 1 {
+            for (index, event) in group.sorted(by: { $0.watchedAt < $1.watchedAt }).enumerated() where index > 0 {
+                rewatchNumbers[event.uid] = index
+            }
+        }
+        self.rewatchNumbers = rewatchNumbers
     }
 
-    func isRewatch(_ event: WatchEvent) -> Bool {
-        rewatches.contains(event.uid)
+    /// 1 for an episode's second watch, 2 for its third, nil for a first watch.
+    func rewatchNumber(_ event: WatchEvent) -> Int? {
+        rewatchNumbers[event.uid]
     }
 
     /// "S1E3 · Name", "S1E3" when the episode is no longer in TMDB, or "Movie".
@@ -164,8 +169,8 @@ private struct HistoryEventRow: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                if model.isRewatch(event) {
-                    TagView(text: "Rewatch", tint: .purple)
+                if let number = model.rewatchNumber(event) {
+                    TagView(text: "Rewatch #\(number)", tint: .purple)
                 }
                 Text(event.watchedAt, format: .dateTime.hour().minute())
                     .font(.callout.monospacedDigit())

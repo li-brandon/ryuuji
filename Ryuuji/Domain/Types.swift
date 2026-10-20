@@ -17,6 +17,8 @@ nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
 nonisolated enum ListStatus: String, Codable, CaseIterable, Identifiable, Sendable {
     case planToWatch
     case watching
+    /// Rewatching a show already seen through (LIB-293); entered only via Start Rewatch.
+    case rewatching
     case caughtUp
     case onHold
     case dropped
@@ -28,6 +30,7 @@ nonisolated enum ListStatus: String, Codable, CaseIterable, Identifiable, Sendab
         switch self {
         case .planToWatch: "Plan to Watch"
         case .watching: "Watching"
+        case .rewatching: "Rewatching"
         case .caughtUp: "Caught Up"
         case .onHold: "On Hold"
         case .dropped: "Dropped"
@@ -35,10 +38,17 @@ nonisolated enum ListStatus: String, Codable, CaseIterable, Identifiable, Sendab
         }
     }
 
+    /// Statuses a user can pick directly. Rewatching is entered with Start Rewatch, since it
+    /// needs a fully watched show.
+    static var manualCases: [ListStatus] {
+        allCases.filter { $0 != .rewatching }
+    }
+
     var systemImage: String {
         switch self {
         case .planToWatch: "bookmark"
         case .watching: "play.circle"
+        case .rewatching: "arrow.counterclockwise.circle"
         case .caughtUp: "clock.badge.checkmark"
         case .onHold: "pause.circle"
         case .dropped: "xmark.circle"
