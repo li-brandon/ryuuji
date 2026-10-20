@@ -36,6 +36,8 @@ struct AboutView: View {
                 Link("themoviedb.org", destination: URL(string: "https://www.themoviedb.org")!)
             }
 
+            JustWatchAttribution(style: .about)
+
             Divider()
             
             VStack(spacing: 10) {

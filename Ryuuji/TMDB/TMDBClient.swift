@@ -26,6 +26,11 @@ nonisolated protocol TMDBClient: Sendable {
     func movie(id: Int) async throws -> TMDBMovie
     /// A show plus every season's episodes.
     func show(id: Int) async throws -> TMDBShowDetails
+    /// Flatrate providers for one title in `region`. A region TMDB has no entry for yields
+    /// empty providers, not an error.
+    func watchProviders(for key: TitleKey, region: String) async throws -> WatchProviderData
+    /// TMDB's movie and TV provider lists for `region`, merged by provider id.
+    func providerCatalog(region: String) async throws -> [ProviderInfo]
     /// One page of TV anime (Animation genre, Japanese origin) first airing in `season`,
     /// most popular first.
     func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse
@@ -63,6 +68,18 @@ nonisolated struct LiveTMDBClient: TMDBClient {
             seasons += appended.seasons
         }
         return TMDBShowDetails(show: show, seasons: seasons.sorted { $0.seasonNumber < $1.seasonNumber })
+    }
+
+    func watchProviders(for key: TitleKey, region: String) async throws -> WatchProviderData {
+        let path = key.kind == .movie ? "movie/\(key.tmdbId)/watch/providers" : "tv/\(key.tmdbId)/watch/providers"
+        let response: TMDBWatchProvidersResponse = try await get(path)
+        return WatchProviderMapper.data(from: response, region: region, fetchedAt: .now)
+    }
+
+    func providerCatalog(region: String) async throws -> [ProviderInfo] {
+        async let movies: TMDBProviderListResponse = get("watch/providers/movie", query: ["watch_region": region])
+        async let shows: TMDBProviderListResponse = get("watch/providers/tv", query: ["watch_region": region])
+        return WatchProviderMapper.catalog(from: try await [movies, shows], region: region)
     }
 
     func discoverAnimeTV(season: AnimeSeason, page: Int) async throws -> TMDBDiscoverResponse {
@@ -115,6 +132,8 @@ nonisolated enum TMDBImage {
     enum Size: String {
         case list = "w185"
         case detail = "w342"
+        /// Provider logos; sharp at 32 pt on Retina.
+        case logo = "w92"
     }
 
     static func url(_ path: String?, size: Size) -> URL? {

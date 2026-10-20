@@ -18,8 +18,9 @@ struct StatusEngineTests {
     // MARK: Status always present
 
     @Test func everyStatusHasALabel() {
-        #expect(ListStatus.allCases.count == 6)
-        #expect(Set(ListStatus.allCases.map(\.label)).count == 6)
+        #expect(ListStatus.allCases.count == 7)
+        #expect(Set(ListStatus.allCases.map(\.label)).count == 7)
+        #expect(ListStatus.manualCases == [.planToWatch, .watching, .caughtUp, .onHold, .dropped, .completed])
     }
 
     // MARK: Status recomputed when logging
@@ -113,5 +114,22 @@ struct StatusEngineTests {
         let events = returning.map { Fixtures.event($0) }
         let progress = Progress.compute(episodes: returning, events: events, today: Fixtures.today)
         #expect(StatusEngine.status(after: .log, current: .completed, kind: .show, progress: progress, showStatus: .returning) == .caughtUp)
+    }
+
+    // MARK: Rewatching (LIB-293)
+
+    @Test func loggingKeepsRewatching() {
+        #expect(show(.log, .rewatching, watched: 3, .ended) == .rewatching)
+    }
+
+    @Test(arguments: [StatusTrigger.refresh, .unmark])
+    func refreshAndUnmarkLeaveRewatching(trigger: StatusTrigger) {
+        #expect(show(trigger, .rewatching, watched: 2) == .rewatching)
+    }
+
+    @Test func endingRewatchRestoresStatusFromProgress() {
+        #expect(show(.endRewatch, .rewatching, watched: 3, .ended) == .completed)
+        #expect(show(.endRewatch, .rewatching, watched: 3, .returning) == .caughtUp)
+        #expect(show(.endRewatch, .rewatching, watched: 2, .returning) == .watching)
     }
 }

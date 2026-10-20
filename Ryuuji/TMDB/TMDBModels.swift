@@ -119,6 +119,33 @@ nonisolated struct TMDBShowDetails: Sendable {
     let seasons: [TMDBSeason]
 }
 
+/// `/movie|tv/{id}/watch/providers`. `results` is keyed by ISO 3166-1 region code;
+/// `convertFromSnakeCase` leaves those keys alone since they contain no underscores.
+nonisolated struct TMDBWatchProvidersResponse: Decodable, Sendable {
+    let id: Int
+    let results: [String: Region]
+
+    nonisolated struct Region: Decodable, Sendable {
+        let link: String?
+        /// Subscription providers. `buy`, `rent`, and `ads` are not decoded.
+        let flatrate: [TMDBProvider]?
+    }
+}
+
+/// `/watch/providers/{movie,tv}?watch_region=…`.
+nonisolated struct TMDBProviderListResponse: Decodable, Sendable {
+    let results: [TMDBProvider]
+}
+
+nonisolated struct TMDBProvider: Decodable, Sendable {
+    let providerId: Int
+    let providerName: String
+    let logoPath: String?
+    let displayPriority: Int?
+    /// Per-region priorities; only present in the provider lists.
+    let displayPriorities: [String: Int]?
+}
+
 nonisolated enum TMDBJSON {
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()

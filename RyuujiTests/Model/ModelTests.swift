@@ -62,6 +62,34 @@ struct ModelTests {
         #expect(title.needsEpisodeRefresh)
         #expect(title.seasons.isEmpty)
     }
+
+    @Test func v1StoreMigratesToV2WithEmptyProviderData() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ryuuji-migration-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "v1.store")
+
+        do {
+            let schema = Schema(versionedSchema: SchemaV1.self)
+            let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none))
+            let context = ModelContext(container)
+            let title = SchemaV1.Title(tmdbId: 209867, kind: .show, name: "Frieren", status: .watching)
+            context.insert(title)
+            let event = SchemaV1.WatchEvent(watchedAt: .now, season: 1, episode: 1)
+            context.insert(event)
+            event.title = title
+            try context.save()
+        }
+
+        let container = try RyuujiStore.makeContainer(storeURL: url)
+        let titles = try ModelContext(container).fetch(FetchDescriptor<Title>())
+        #expect(titles.count == 1)
+        #expect(titles[0].name == "Frieren")
+        #expect(titles[0].status == .watching)
+        #expect(titles[0].eventList.count == 1)
+        #expect(titles[0].providerDataJSON.isEmpty)
+        #expect(titles[0].watchProviders == nil)
+    }
 }
 
 struct TitleRepositoryTests {

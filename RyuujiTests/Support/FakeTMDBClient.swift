@@ -27,11 +27,18 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
         var movies: [Int: TMDBMovie] = [:]
         var shows: [Int: TMDBShowDetails] = [:]
         var searchResults: [TMDBSearchResult] = []
+        /// Per-title providers by region. A missing entry returns empty providers.
+        var providers: [TitleKey: [String: WatchProviderData]] = [:]
+        var catalogs: [String: [ProviderInfo]] = [:]
         /// Discover pages, keyed by page number; every season gets the same pages.
         var discoverPages: [Int: TMDBDiscoverResponse] = [:]
         var discoverRequests: [(season: AnimeSeason, page: Int)] = []
         var failing = false
+        /// Fails provider requests only, so metadata and provider failures can be tested apart.
+        var providersFailing = false
+        /// Metadata and search requests.
         var requestCount = 0
+        var providerRequestCount = 0
     }
 
     func update(_ body: (inout State) throws -> Void) rethrows {
@@ -39,6 +46,7 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
     }
 
     var requestCount: Int { state.withLock { $0.requestCount } }
+    var providerRequestCount: Int { state.withLock { $0.providerRequestCount } }
 
     func search(_ query: String) async throws -> [TMDBSearchResult] {
         try state.withLock { s in
@@ -73,6 +81,23 @@ nonisolated final class FakeTMDBClient: TMDBClient, Sendable {
             if s.failing { throw TMDBError.httpStatus(503) }
             guard let show = s.shows[id] else { throw TMDBError.httpStatus(404) }
             return show
+        }
+    }
+
+    func watchProviders(for key: TitleKey, region: String) async throws -> WatchProviderData {
+        try state.withLock { s in
+            s.providerRequestCount += 1
+            if s.failing || s.providersFailing { throw TMDBError.httpStatus(503) }
+            return s.providers[key]?[region]
+                ?? WatchProviderData(region: region, fetchedAt: .now, providers: [], link: nil)
+        }
+    }
+
+    func providerCatalog(region: String) async throws -> [ProviderInfo] {
+        try state.withLock { s in
+            s.providerRequestCount += 1
+            if s.failing || s.providersFailing { throw TMDBError.httpStatus(503) }
+            return s.catalogs[region] ?? []
         }
     }
 }

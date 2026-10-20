@@ -92,6 +92,7 @@ struct LibraryView: View {
                     }
                 }
                 .listStyle(.plain)
+                .justWatchFooter(for: visible)
             }
         }
         .navigationTitle("Library")
@@ -214,12 +215,16 @@ private struct LibraryRow: View {
                     .foregroundStyle(.yellow)
                     .labelStyle(.titleAndIcon)
             }
+            ProviderBadgeRow(data: title.watchProviders)
             if title.kind == .show {
                 let progress = title.progress(today: today)
                 Text("\(progress.watchedAiredRegularCount)/\(progress.airedRegular.count)")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 52, alignment: .trailing)
+            } else {
+                // Keeps movie badges in line with show badges, which sit before the progress column.
+                Color.clear.frame(width: 52, height: 1)
             }
         }
         .padding(.vertical, 2)

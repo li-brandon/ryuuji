@@ -51,6 +51,21 @@ private struct TitleDetailContent: View {
         .background(.background)
         .navigationTitle(title.name)
         .toolbar {
+            if title.status == .rewatching {
+                ToolbarItem {
+                    Button("Stop Rewatch", systemImage: "stop.circle") {
+                        withAnimation { watchLog.stopRewatch(title, undoManager: undoManager) }
+                    }
+                    .help("End this rewatch now and restore the previous status")
+                }
+            } else if watchLog.canStartRewatch(title) {
+                ToolbarItem {
+                    Button("Start Rewatch", systemImage: "arrow.counterclockwise") {
+                        withAnimation { watchLog.startRewatch(title, undoManager: undoManager) }
+                    }
+                    .help("Watch the show again from the first episode; Up Next follows the rewatch")
+                }
+            }
             if title.kind == .show {
                 ToolbarItem {
                     Button("Mark All Watched", systemImage: "checkmark.circle") {
@@ -88,6 +103,9 @@ private struct TitleDetailContent: View {
                     Text("\(progress.watchedAiredRegularCount)/\(progress.airedRegular.count) episodes watched")
                         .font(.headline.monospacedDigit())
                         .foregroundStyle(.secondary)
+                    if title.status == .rewatching, let rewatch = progress.rewatch {
+                        rewatchStatus(rewatch)
+                    }
                 }
                 HStack(spacing: 12) {
                     StatusPicker(title: title)
@@ -102,11 +120,29 @@ private struct TitleDetailContent: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                WhereToWatchSection(data: title.watchProviders)
                 if refreshFailed {
                     Label("Couldn't refresh from TMDB. Showing cached data.", systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+            }
+        }
+    }
+
+    private func rewatchStatus(_ rewatch: RewatchProgress) -> some View {
+        HStack(spacing: 10) {
+            Label(
+                "Rewatch #\(rewatch.number) · \(rewatch.watchedCount)/\(rewatch.episodes.count)",
+                systemImage: "arrow.counterclockwise.circle.fill"
+            )
+            .font(.headline.monospacedDigit())
+            .foregroundStyle(.purple)
+            if let next = rewatch.next {
+                Button("Log \(next.code)", systemImage: "plus.circle.fill") {
+                    withAnimation { watchLog.log(next, of: title, undoManager: undoManager) }
+                }
+                .help("Log \(next.displayName) as part of rewatch #\(rewatch.number)")
             }
         }
     }
@@ -174,6 +210,25 @@ private struct TitleDetailContent: View {
             let report = await services.refresh(key)
             refreshFailed = report.failed > 0
             isRefreshing = false
+        }
+    }
+}
+
+/// Medium badges with the JustWatch link under them; nothing when no provider matches.
+private struct WhereToWatchSection: View {
+    let data: WatchProviderData?
+
+    @AppStorage(WhereToWatch.regionKey) private var region = WhereToWatch.defaultRegion
+    @AppStorage(WhereToWatch.myServicesKey) private var myServicesRaw = ""
+
+    var body: some View {
+        let badges = ProviderBadges.make(data, region: region, myServices: WhereToWatch.decodeServices(myServicesRaw))
+        if !badges.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ProviderBadgeRow(data: data, size: .medium)
+                JustWatchAttribution(style: .link(data?.link.flatMap(URL.init(string:))))
+            }
+            .padding(.top, 2)
         }
     }
 }
