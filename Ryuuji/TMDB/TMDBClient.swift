@@ -8,9 +8,9 @@ nonisolated enum TMDBError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .missingToken:
-            "A TMDB API token is required. Add it to Config/Secrets.xcconfig and rebuild (see README)."
+            "A TMDB API token is required. Add yours in Settings › TMDB."
         case .httpStatus(401):
-            "TMDB rejected the API token. Check Config/Secrets.xcconfig."
+            "TMDB rejected the API token. Check it in Settings › TMDB."
         case .httpStatus(let code):
             "TMDB returned an error (HTTP \(code))."
         case .invalidResponse:
@@ -40,9 +40,24 @@ nonisolated struct LiveTMDBClient: TMDBClient {
     /// TMDB caps append_to_response at 20 sub-requests.
     static let seasonBatchSize = 20
 
-    let token: String?
+    /// Read on every request, so a token saved in Settings applies without a relaunch.
+    let token: @Sendable () -> String?
     var session: URLSession = .shared
     var baseURL = URL(string: "https://api.themoviedb.org/3")!
+
+    init(token: @escaping @Sendable () -> String?) {
+        self.token = token
+    }
+
+    init(token: String?) {
+        self.init(token: { token })
+    }
+
+    /// Checks the token with TMDB. Throws `TMDBError.httpStatus(401)` when TMDB rejects it.
+    func verifyToken() async throws {
+        let response: TMDBAuthenticationResponse = try await get("authentication")
+        guard response.success else { throw TMDBError.httpStatus(401) }
+    }
 
     func search(_ query: String) async throws -> [TMDBSearchResult] {
         let response: TMDBSearchResponse = try await get("search/multi", query: [
@@ -105,7 +120,7 @@ nonisolated struct LiveTMDBClient: TMDBClient {
     }
 
     private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T {
-        guard let token, !token.isEmpty else { throw TMDBError.missingToken }
+        guard let token = token(), !token.isEmpty else { throw TMDBError.missingToken }
 
         var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
         components.queryItems = (["language": "en-US"].merging(query) { $1 })

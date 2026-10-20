@@ -5,7 +5,8 @@ import os
 nonisolated enum AppConfig {
     static let logger = Logger(subsystem: "moe.ryuuji.Ryuuji", category: "config")
 
-    /// The TMDB API Read Access Token, or nil when Secrets.xcconfig did not provide one.
+    /// The TMDB API Read Access Token baked in by Config/Secrets.xcconfig, or nil. Only local
+    /// builds have one; users of a release enter their own in Settings (`TMDBCredentials`).
     static var tmdbToken: String? {
         guard let raw = Bundle.main.object(forInfoDictionaryKey: "TMDBToken") as? String else { return nil }
         let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -14,7 +15,7 @@ nonisolated enum AppConfig {
         return token
     }
 
-    static func logTokenPresence() {
-        logger.info("TMDB token present: \(tmdbToken != nil, privacy: .public)")
+    static func logTokenSource(_ source: TMDBCredentials.Source) {
+        logger.info("TMDB token source: \(String(describing: source), privacy: .public)")
     }
 }
