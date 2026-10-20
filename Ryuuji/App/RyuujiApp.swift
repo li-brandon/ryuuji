@@ -32,7 +32,9 @@ struct RyuujiApp: App {
                 .environment(appState)
                 .environment(services)
                 .environment(services.watchLog)
+                .environment(services.detector)
                 .task { await services.scheduler.run() }
+                .task { await services.detector.run() }
         }
         .modelContainer(services.container)
         .defaultSize(width: 1100, height: 720)
@@ -42,6 +44,7 @@ struct RyuujiApp: App {
 
         Window("About Ryuuji", id: "about") {
             AboutView()
+                .environment(services.detector)
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
@@ -56,12 +59,14 @@ struct RyuujiApp: App {
                 }
             }
             .environment(services)
+            .environment(services.detector)
         }
 
         MenuBarExtra("Ryuuji", systemImage: "play.square.stack", isInserted: $showMenuBarExtra) {
             MenuBarExtraContent()
                 .environment(appState)
                 .environment(services.watchLog)
+                .environment(services.detector)
         }
         .menuBarExtraStyle(.window)
         .modelContainer(services.container)

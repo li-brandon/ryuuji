@@ -70,6 +70,7 @@ final class AppServices {
     let adder: TitleAdder
     let refresher: MetadataRefresher
     let scheduler: RefreshScheduler
+    let detector: PlaybackDetector
 
     init(container: ModelContainer, client: any TMDBClient) {
         self.container = container
@@ -80,6 +81,7 @@ final class AppServices {
         let refresher = MetadataRefresher(modelContainer: container)
         self.refresher = refresher
         self.scheduler = RefreshScheduler(refresher: refresher, client: client)
+        self.detector = PlaybackDetector(context: container.mainContext, watchLog: watchLog)
     }
 
     /// Refreshes one title on demand from its detail view, provider data included. The

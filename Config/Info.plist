@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Ryuuji reads the title of the playing tab or video to offer logging the episode. This only happens when Playback Detection is turned on in Settings.</string>
 	<key>TMDBToken</key>
 	<string>$(TMDB_TOKEN)</string>
 </dict>

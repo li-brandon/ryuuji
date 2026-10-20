@@ -20,6 +20,7 @@ struct MenuBarExtraContent: View {
     var body: some View {
         let entries = entries
         VStack(spacing: 0) {
+            PlaybackSuggestionBanner(style: .menuBar, undoManager: appState.menuBarLogUndoManager)
             if entries.isEmpty {
                 emptyState
             } else {
