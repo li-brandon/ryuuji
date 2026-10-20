@@ -60,6 +60,11 @@ nonisolated extension SchemaV2.Title {
         Progress.compute(episodes: allEpisodes, events: eventRefs, today: today)
     }
 
+    /// The title reduced to what `Stats` aggregates.
+    var statsInput: StatsTitle {
+        StatsTitle(kind: kind, isAnime: isAnime, genres: genres, runtime: runtime, episodes: allEpisodes, events: eventRefs)
+    }
+
     /// Most recent watch time, if any.
     var lastWatchedAt: Date? {
         eventList.map(\.watchedAt).max()
