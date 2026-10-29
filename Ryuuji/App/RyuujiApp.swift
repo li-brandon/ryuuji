@@ -91,8 +91,19 @@ struct RyuujiApp: App {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let titles = try services.container.mainContext.fetch(FetchDescriptor<Title>())
-            let data = try LibraryExporter.exportData(titles: titles, exportedAt: now)
-            try data.write(to: url, options: .atomic)
+            let result = try LibraryExporter.exportData(titles: titles, exportedAt: now)
+            try result.data.write(to: url, options: .atomic)
+            var summary = "Exported \(result.titleCount) titles and \(result.eventCount) watch events."
+            if result.mergedDuplicateTitles > 0 {
+                summary += "\nMerged \(result.mergedDuplicateTitles) duplicate titles."
+            }
+            if result.unreadableEpisodeCaches > 0 || result.unreadableProviderCaches > 0 {
+                summary += "\nUnreadable caches: \(result.unreadableEpisodeCaches) episode, \(result.unreadableProviderCaches) provider."
+            }
+            let alert = NSAlert()
+            alert.messageText = "Library Exported"
+            alert.informativeText = summary
+            alert.runModal()
         } catch {
             let alert = NSAlert()
             alert.messageText = "Could Not Export Library"

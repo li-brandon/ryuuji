@@ -127,7 +127,7 @@ struct LibraryExporterTests {
             .deletingLastPathComponent()
             .appendingPathComponent("Fixtures/ryuuji-library-export.json")
         let fixture = try Data(contentsOf: fixtureURL)
-        let exported = try #require(JSONSerialization.jsonObject(with: data) as? NSDictionary)
+        let exported = try #require(JSONSerialization.jsonObject(with: data.data) as? NSDictionary)
         let expected = try #require(JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
         #expect(exported.isEqual(expected))
     }
@@ -170,8 +170,8 @@ struct LibraryExporterTests {
         try context.save()
 
         let data = try LibraryExporter.exportData(titles: [show, movie], exportedAt: now)
-        #expect(data == (try LibraryExporter.exportData(titles: [movie, show], exportedAt: now)))
-        let root = try object(JSONSerialization.jsonObject(with: data))
+        #expect(data.data == (try LibraryExporter.exportData(titles: [movie, show], exportedAt: now)).data)
+        let root = try object(JSONSerialization.jsonObject(with: data.data))
         #expect(Set(root.keys) == ["format", "schemaVersion", "exportedAt", "titles"])
         #expect(root["format"] as? String == "ryuuji-library")
         #expect(root["schemaVersion"] as? Int == 1)
@@ -236,7 +236,7 @@ struct LibraryExporterTests {
         checkNoSecrets(root)
     }
 
-    @Test func skipsDuplicateTitlesAndGlobalEventUIDsAndNullsUnreadableCaches() throws {
+    @Test func mergesDuplicateTitlesAndIdenticalGlobalEventsAndCountsUnreadableCaches() throws {
         let container = try RyuujiStore.makeContainer(inMemory: true)
         let context = ModelContext(container)
         let movie = Title(tmdbId: 1, kind: .movie, addedAt: now)
@@ -254,15 +254,115 @@ struct LibraryExporterTests {
         context.insert(duplicate)
         try context.save()
         let data = try LibraryExporter.exportData(titles: [movie, show, duplicate, movie], exportedAt: now)
-        let root = try object(JSONSerialization.jsonObject(with: data))
+        #expect(data.titleCount == 2)
+        #expect(data.eventCount == 1)
+        #expect(data.mergedDuplicateTitles == 2)
+        #expect(data.unreadableEpisodeCaches == 1)
+        #expect(data.unreadableProviderCaches == 1)
+        let root = try object(JSONSerialization.jsonObject(with: data.data))
         let titles = try array(root["titles"])
         #expect(titles.count == 2)
         let events = try titles.flatMap { try array($0["watchEvents"]) }
         #expect(events.count == 1)
         #expect(Set(events.compactMap { $0["uid"] as? String }).count == 1)
+        #expect(try array(titles[0]["watchEvents"]).count == 1)
+        #expect(try array(titles[1]["watchEvents"]).isEmpty)
         for title in titles {
             #expect(title["episodes"] is NSNull)
             #expect(title["providerData"] is NSNull)
+        }
+    }
+
+    @Test func mergesDuplicateEventsAndFillsUnsetFieldsInSurvivorOrder() throws {
+        let survivor = Title(tmdbId: 1, kind: .show, name: "Survivor", addedAt: now)
+        let duplicate = Title(tmdbId: 1, kind: .show, name: "Duplicate", status: .completed,
+                              addedAt: now.addingTimeInterval(1))
+        duplicate.notes = "Keep these notes"
+        duplicate.score = 8
+        survivor.events = [WatchEvent(watchedAt: now)]
+        duplicate.events = [WatchEvent(watchedAt: now.addingTimeInterval(60))]
+        let first = try LibraryExporter.exportData(titles: [duplicate, survivor], exportedAt: now)
+        let reversed = try LibraryExporter.exportData(titles: [survivor, duplicate], exportedAt: now)
+        #expect(first.data == reversed.data)
+        #expect(first.titleCount == 1)
+        #expect(first.eventCount == 2)
+        #expect(first.mergedDuplicateTitles == 1)
+        #expect(first.unreadableEpisodeCaches == 0)
+        #expect(first.unreadableProviderCaches == 0)
+        let root = try object(JSONSerialization.jsonObject(with: first.data))
+        let record = try #require(try array(root["titles"]).first)
+        #expect(record["name"] as? String == "Survivor")
+        #expect(record["notes"] as? String == duplicate.notes)
+        #expect(record["score"] as? Int == 8)
+        #expect(record["status"] as? String == ListStatus.completed.rawValue)
+        #expect(try array(record["watchEvents"]).count == 2)
+
+        survivor.notes = "Original notes"
+        survivor.score = 10
+        survivor.status = .watching
+        let kept = try LibraryExporter.exportData(titles: [duplicate, survivor], exportedAt: now)
+        let keptRoot = try object(JSONSerialization.jsonObject(with: kept.data))
+        let keptRecord = try #require(try array(keptRoot["titles"]).first)
+        #expect(keptRecord["notes"] as? String == survivor.notes)
+        #expect(keptRecord["score"] as? Int == 10)
+        #expect(keptRecord["status"] as? String == ListStatus.watching.rawValue)
+    }
+
+    @Test func survivorTiesUseSmallestUIDThenNameThenNotes() throws {
+        let low = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000a"))
+        let high = try #require(UUID(uuidString: "ffffffff-ffff-ffff-ffff-ffffffffffff"))
+        let winner = Title(tmdbId: 1, kind: .movie, name: "Z", addedAt: now)
+        let other = Title(tmdbId: 1, kind: .movie, name: "A", addedAt: now)
+        winner.events = [WatchEvent(uid: high, watchedAt: now), WatchEvent(uid: low, watchedAt: now)]
+        other.events = [WatchEvent(uid: high, watchedAt: now)]
+        let empty = Title(tmdbId: 1, kind: .movie, name: "", addedAt: now)
+        func check(_ titles: [Title], expectedName: String, expectedNotes: String) throws {
+            let result = try LibraryExporter.exportData(titles: titles, exportedAt: now)
+            let reversed = try LibraryExporter.exportData(titles: Array(titles.reversed()), exportedAt: now)
+            #expect(result.data == reversed.data)
+            let root = try object(JSONSerialization.jsonObject(with: result.data))
+            let record = try #require(try array(root["titles"]).first)
+            #expect(record["name"] as? String == expectedName)
+            #expect(record["notes"] as? String == expectedNotes)
+        }
+        try check([empty, other, winner], expectedName: "Z", expectedNotes: "")
+        other.events = [WatchEvent(uid: low, watchedAt: now)]
+        try check([winner, other], expectedName: "A", expectedNotes: "")
+        winner.name = "A"
+        winner.notes = "Z notes"
+        other.notes = "A notes"
+        try check([winner, other], expectedName: "A", expectedNotes: "A notes")
+    }
+
+    @Test func identicalEventsWithinMergedTitleAreKeptOnce() throws {
+        let first = Title(tmdbId: 1, kind: .movie, addedAt: now)
+        let second = Title(tmdbId: 1, kind: .movie, addedAt: now.addingTimeInterval(1))
+        let uid = UUID()
+        first.events = [WatchEvent(uid: uid, watchedAt: now)]
+        second.events = [WatchEvent(uid: uid, watchedAt: now)]
+        let result = try LibraryExporter.exportData(titles: [second, first], exportedAt: now)
+        #expect(result.eventCount == 1)
+        let root = try object(JSONSerialization.jsonObject(with: result.data))
+        let record = try #require(try array(root["titles"]).first)
+        #expect(try array(record["watchEvents"]).count == 1)
+    }
+
+    @Test func conflictingEventsReportSortedUIDsWithinAndAcrossTitles() throws {
+        let low = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000a"))
+        let high = try #require(UUID(uuidString: "ffffffff-ffff-ffff-ffff-ffffffffffff"))
+        for sameTitle in [true, false] {
+            let first = Title(tmdbId: 1, kind: .movie, addedAt: now)
+            let second = Title(tmdbId: sameTitle ? 1 : 2, kind: .movie, addedAt: now)
+            first.events = [high, low].map { WatchEvent(uid: $0, watchedAt: now) }
+            second.events = [low, high].map { WatchEvent(uid: $0, watchedAt: now, episode: 2) }
+            do {
+                _ = try LibraryExporter.exportData(titles: [second, first], exportedAt: now)
+                Issue.record("Expected conflicting event UIDs")
+            } catch let error as LibraryExportError {
+                #expect(error == .conflictingEventUIDs([low, high]))
+                #expect(error.localizedDescription.contains(low.uuidString.lowercased()))
+                #expect(error.localizedDescription.contains(high.uuidString.lowercased()))
+            }
         }
     }
 
@@ -274,13 +374,13 @@ struct LibraryExporterTests {
             Title(tmdbId: 2, kind: .movie, addedAt: now)
         ]
         let data = try LibraryExporter.exportData(titles: titles, exportedAt: now)
-        let root = try object(JSONSerialization.jsonObject(with: data))
+        let root = try object(JSONSerialization.jsonObject(with: data.data))
         let records = try array(root["titles"])
         #expect(records.compactMap { $0["kind"] as? String } == ["movie", "movie", "show", "show"])
         #expect(records.compactMap { $0["tmdbId"] as? Int } == [2, 3, 1, 2])
 
         let empty = try LibraryExporter.exportData(titles: [], exportedAt: now)
-        let emptyRoot = try object(JSONSerialization.jsonObject(with: empty))
+        let emptyRoot = try object(JSONSerialization.jsonObject(with: empty.data))
         #expect(try array(emptyRoot["titles"]).isEmpty)
     }
 }

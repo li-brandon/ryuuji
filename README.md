@@ -65,7 +65,7 @@ xcodebuild -project Ryuuji.xcodeproj -scheme Ryuuji -derivedDataPath build test
 
 1. In the macOS app, choose **File > Export Library…**.
 2. Choose a location and save the JSON file. The default name is `ryuuji-library-YYYY-MM-DD.json`.
-3. In Ryuuji Web, open the library import flow and select the saved JSON file.
+3. Ryuuji Web import is coming in LIB-420 and is not yet available. Once available, open the library import flow and select the saved JSON file.
 
 The file includes your titles, cached metadata, list fields, and watch history. It contains no TMDB token or service preferences. It uses version 1 of the shared `ryuuji-library` format.
 
