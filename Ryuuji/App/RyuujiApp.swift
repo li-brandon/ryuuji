@@ -1,5 +1,7 @@
+import AppKit
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct RyuujiApp: App {
@@ -41,6 +43,9 @@ struct RyuujiApp: App {
         .defaultSize(width: 1100, height: 720)
         .commands {
             RyuujiCommands(appState: appState)
+            CommandGroup(after: .saveItem) {
+                Button("Export Library…", action: exportLibrary)
+            }
         }
 
         Window("About Ryuuji", id: "about") {
@@ -75,6 +80,26 @@ struct RyuujiApp: App {
         }
         .menuBarExtraStyle(.window)
         .modelContainer(services.container)
+    }
+
+    private func exportLibrary() {
+        let panel = NSSavePanel()
+        let now = Date.now
+        panel.nameFieldStringValue = "ryuuji-library-\(String(ISO8601DateFormatter().string(from: now).prefix(10))).json"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let titles = try services.container.mainContext.fetch(FetchDescriptor<Title>())
+            let data = try LibraryExporter.exportData(titles: titles, exportedAt: now)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Could Not Export Library"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
     }
 }
 

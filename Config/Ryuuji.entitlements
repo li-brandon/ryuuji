@@ -6,6 +6,8 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
 	<!-- Playback detection (LIB-296): read the front tab / playing item of these apps.
 	     Keep in sync with PlaybackSource.all. -->
 	<key>com.apple.security.automation.apple-events</key>

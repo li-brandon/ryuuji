@@ -61,6 +61,14 @@ scripts/check-no-token.sh build/Build/Products/Release/Ryuuji.app
 xcodebuild -project Ryuuji.xcodeproj -scheme Ryuuji -derivedDataPath build test
 ```
 
+## Export to Ryuuji Web
+
+1. In the macOS app, choose **File > Export Library…**.
+2. Choose a location and save the JSON file. The default name is `ryuuji-library-YYYY-MM-DD.json`.
+3. In Ryuuji Web, open the library import flow and select the saved JSON file.
+
+The file includes your titles, cached metadata, list fields, and watch history. It contains no TMDB token or service preferences. It uses version 1 of the shared `ryuuji-library` format.
+
 ## Project layout
 
 - `Ryuuji/` contains app sources. The Xcode project syncs this folder automatically, so new files need no project edits.
