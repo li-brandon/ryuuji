@@ -285,6 +285,7 @@ struct LibraryExporterTests {
         let reversed = try LibraryExporter.exportData(titles: [survivor, duplicate], exportedAt: now)
         #expect(first.data == reversed.data)
         #expect(first.titleCount == 1)
+        #expect(first.conflicts.isEmpty)
         #expect(first.eventCount == 2)
         #expect(first.mergedDuplicateTitles == 1)
         #expect(first.unreadableEpisodeCaches == 0)
@@ -303,9 +304,112 @@ struct LibraryExporterTests {
         let kept = try LibraryExporter.exportData(titles: [duplicate, survivor], exportedAt: now)
         let keptRoot = try object(JSONSerialization.jsonObject(with: kept.data))
         let keptRecord = try #require(try array(keptRoot["titles"]).first)
-        #expect(keptRecord["notes"] as? String == survivor.notes)
+        #expect(keptRecord["notes"] as? String == "Original notes\n\n---\n\nKeep these notes")
         #expect(keptRecord["score"] as? Int == 10)
         #expect(keptRecord["status"] as? String == ListStatus.watching.rawValue)
+    }
+
+    @Test func joinsDistinctNotesInSurvivorOrderPreservingOriginalText() throws {
+        let titles = (0..<5).map { index in
+            Title(tmdbId: 1, kind: .show, name: "Show", addedAt: now.addingTimeInterval(Double(index)))
+        }
+        for (title, notes) in zip(titles, [" First ", "Second", "First", " \n", "Third"]) {
+            title.notes = notes
+        }
+        let result = try LibraryExporter.exportData(titles: Array(titles.reversed()), exportedAt: now)
+        let root = try object(JSONSerialization.jsonObject(with: result.data))
+        let record = try #require(try array(root["titles"]).first)
+        #expect(record["notes"] as? String == " First \n\n---\n\nSecond\n\n---\n\nThird")
+        #expect(result.conflicts.isEmpty)
+    }
+
+    @Test func reportsScoreAndStatusConflictsInDeterministicOrder() throws {
+        var titles: [Title] = []
+        var expected: [LibraryExportConflict] = []
+        for (kind, id) in [(Kind.movie, 2), (.show, 1), (.show, 2)] {
+            let survivor = Title(tmdbId: id, kind: kind, name: "Title", status: .watching, addedAt: now)
+            survivor.score = 9
+            survivor.notes = "First"
+            let other = Title(tmdbId: id, kind: kind, name: "Other", status: .completed,
+                              addedAt: now.addingTimeInterval(1))
+            other.score = 7
+            other.notes = "Second"
+            let repeated = Title(tmdbId: id, kind: kind, addedAt: now.addingTimeInterval(2))
+            repeated.score = 7
+            repeated.status = .completed
+            titles += [other, repeated, survivor]
+            expected += [
+                LibraryExportConflict(titleName: "Title", tmdbId: id, kind: kind, field: .score,
+                                      keptValue: "9", otherValues: ["7"]),
+                LibraryExportConflict(titleName: "Title", tmdbId: id, kind: kind, field: .status,
+                                      keptValue: "watching", otherValues: ["completed"])
+            ]
+        }
+        let result = try LibraryExporter.exportData(titles: titles, exportedAt: now)
+        #expect(result.conflicts == expected)
+        for offset in titles.indices {
+            let reordered = Array(titles.dropFirst(offset)) + Array(titles.prefix(offset).reversed())
+            let other = try LibraryExporter.exportData(titles: reordered, exportedAt: now)
+            #expect(other.data == result.data)
+            #expect(other.conflicts == result.conflicts)
+        }
+        let root = try object(JSONSerialization.jsonObject(with: result.data))
+        for record in try array(root["titles"]) {
+            #expect(record["score"] as? Int == 9)
+            #expect(record["status"] as? String == "watching")
+        }
+    }
+
+    @Test func tiedSurvivorsProduceIdenticalDataAndConflictsRegardlessOfInputOrder() throws {
+        let first = Title(tmdbId: 1, kind: .show, name: "Same", status: .watching, addedAt: now)
+        let second = Title(tmdbId: 1, kind: .show, name: "Same", status: .completed, addedAt: now)
+        first.score = 9
+        second.score = 7
+        let result = try LibraryExporter.exportData(titles: [first, second], exportedAt: now)
+        let reversed = try LibraryExporter.exportData(titles: [second, first], exportedAt: now)
+        #expect(result.data == reversed.data)
+        #expect(result.conflicts == reversed.conflicts)
+        #expect(result.conflicts.count == 2)
+
+        second.score = first.score
+        second.status = first.status
+        let identical = try LibraryExporter.exportData(titles: [second, first], exportedAt: now)
+        #expect(identical.conflicts.isEmpty)
+    }
+
+    @Test func fallsBackToFirstDecodableCachesWithoutRecomputingStatus() throws {
+        for invalidSurvivor in [false, true] {
+            let survivor = Title(tmdbId: 1, kind: .show, name: "Show", addedAt: now)
+            let invalid = Title(tmdbId: 1, kind: .show, addedAt: now.addingTimeInterval(1))
+            let fallback = Title(tmdbId: 1, kind: .show, addedAt: now.addingTimeInterval(2))
+            let later = Title(tmdbId: 1, kind: .show, addedAt: now.addingTimeInterval(3))
+            if invalidSurvivor {
+                survivor.episodesData = Data("invalid".utf8)
+                survivor.providerDataJSON = Data("invalid".utf8)
+            }
+            invalid.episodesData = Data("invalid".utf8)
+            invalid.providerDataJSON = Data("invalid".utf8)
+            fallback.setSeasons([SeasonInfo(number: 1, name: "Fallback", episodes: [])])
+            fallback.setWatchProviders(WatchProviderData(region: "US", fetchedAt: now, providers: [], link: nil))
+            later.setSeasons([SeasonInfo(number: 2, name: "Later", episodes: [])])
+            later.setWatchProviders(WatchProviderData(region: "JP", fetchedAt: now, providers: [], link: nil))
+            survivor.events = [WatchEvent(watchedAt: now, season: 1, episode: 1)]
+            let titles = [later, invalid, fallback, survivor]
+            let result = try LibraryExporter.exportData(titles: titles, exportedAt: now)
+            let reversed = try LibraryExporter.exportData(titles: Array(titles.reversed()), exportedAt: now)
+            #expect(result.data == reversed.data)
+            #expect(result.conflicts == reversed.conflicts)
+            #expect(result.unreadableEpisodeCaches == (invalidSurvivor ? 2 : 1))
+            #expect(result.unreadableProviderCaches == (invalidSurvivor ? 2 : 1))
+            let root = try object(JSONSerialization.jsonObject(with: result.data))
+            let record = try #require(try array(root["titles"]).first)
+            let metadata = try object(record["episodes"])
+            let seasons = try array(metadata["seasons"])
+            #expect(seasons.first?["name"] as? String == "Fallback")
+            let providers = try object(record["providerData"])
+            #expect(providers["region"] as? String == "US")
+            #expect(record["status"] as? String == "planToWatch")
+        }
     }
 
     @Test func survivorTiesUseSmallestUIDThenNameThenNotes() throws {
@@ -331,7 +435,7 @@ struct LibraryExporterTests {
         winner.name = "A"
         winner.notes = "Z notes"
         other.notes = "A notes"
-        try check([winner, other], expectedName: "A", expectedNotes: "A notes")
+        try check([winner, other], expectedName: "A", expectedNotes: "A notes\n\n---\n\nZ notes")
     }
 
     @Test func identicalEventsWithinMergedTitleAreKeptOnce() throws {

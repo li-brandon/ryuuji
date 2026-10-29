@@ -8,6 +8,21 @@ nonisolated struct LibraryExport {
     let titleCount: Int
     let eventCount: Int
     let mergedDuplicateTitles: Int
+    let conflicts: [LibraryExportConflict]
+}
+
+nonisolated struct LibraryExportConflict: Equatable {
+    nonisolated enum Field: String {
+        case score
+        case status
+    }
+
+    let titleName: String
+    let tmdbId: Int
+    let kind: Kind
+    let field: Field
+    let keptValue: String
+    let otherValues: [String]
 }
 
 nonisolated enum LibraryExportError: LocalizedError, Equatable {
@@ -28,14 +43,16 @@ nonisolated enum LibraryExporter {
 
     /// Merges titles sharing a TMDB ID and kind without changing the stored library.
     /// The survivor supplies metadata: earliest addedAt (Title has no createdAt), then
-    /// smallest lowercased event UID (titles without events last), then name, then notes.
-    /// All events are merged by UID; conflicting payloads fail the export. Non-empty notes,
-    /// non-nil score, and status other than planToWatch use the first set value in survivor order.
+    /// smallest lowercased event UID (titles without events last), then name, then notes, then remaining exported metadata.
+    /// All events are merged by UID; conflicting payloads fail the export. Non-empty notes
+    /// are joined with trimmed duplicates removed. Score and non-default status keep the first
+    /// set value in survivor order; differing values are reported without recomputing status.
     static func exportData(titles: [Title], exportedAt: Date) throws -> LibraryExport {
         let dates = ISO8601DateFormatter()
         dates.timeZone = TimeZone(secondsFromGMT: 0)
         var seenEvents: [UUID: WatchEvent] = [:]
         var conflicts = Set<UUID>()
+        var fieldConflicts: [LibraryExportConflict] = []
         var unreadableEpisodeCaches = 0
         var unreadableProviderCaches = 0
         var eventCount = 0
@@ -46,15 +63,29 @@ nonisolated enum LibraryExporter {
         let records: [[String: Any]] = sortedGroups.map { group in
             let ordered = group.sorted(by: survivorOrder)
             let title = ordered[0]
-            let metadata = EpisodeMetadata.decode(title.episodesData)
-            let providerData = WatchProviderData.decode(title.providerDataJSON)
-            if !title.episodesData.isEmpty && metadata == nil {
-                unreadableEpisodeCaches += 1
-                logger.warning("Unreadable episode cache for \(title.kind.rawValue, privacy: .public) \(title.tmdbId)")
+            let metadata = firstDecodableCache(ordered, data: { $0.episodesData },
+                                               decode: EpisodeMetadata.decode,
+                                               unreadable: &unreadableEpisodeCaches)
+            let providerData = firstDecodableCache(ordered, data: { $0.providerDataJSON },
+                                                   decode: WatchProviderData.decode,
+                                                   unreadable: &unreadableProviderCaches)
+            var seenNotes = Set<String>()
+            let notes = ordered.compactMap { copy -> String? in
+                let trimmed = copy.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, seenNotes.insert(trimmed).inserted else { return nil }
+                return copy.notes
+            }.joined(separator: "\n\n---\n\n")
+            let scores = unique(ordered.compactMap { $0.score })
+            let statuses = unique(ordered.map { $0.status }.filter { $0 != .planToWatch })
+            if let kept = scores.first, scores.count > 1 {
+                fieldConflicts.append(LibraryExportConflict(
+                    titleName: title.name, tmdbId: title.tmdbId, kind: title.kind, field: .score,
+                    keptValue: String(kept), otherValues: scores.dropFirst().map { String($0) }))
             }
-            if !title.providerDataJSON.isEmpty && providerData == nil {
-                unreadableProviderCaches += 1
-                logger.warning("Unreadable provider cache for \(title.kind.rawValue, privacy: .public) \(title.tmdbId)")
+            if let kept = statuses.first, statuses.count > 1 {
+                fieldConflicts.append(LibraryExportConflict(
+                    titleName: title.name, tmdbId: title.tmdbId, kind: title.kind, field: .status,
+                    keptValue: kept.rawValue, otherValues: statuses.dropFirst().map { $0.rawValue }))
             }
             let events: [[String: Any]] = ordered.flatMap { $0.eventList }.sorted {
                 ($0.watchedAt, $0.uid.uuidString) < ($1.watchedAt, $1.uid.uuidString)
@@ -92,9 +123,9 @@ nonisolated enum LibraryExporter {
                 "metadataRevision": title.metadataRevision,
                 "lastRefreshedAt": nullable(title.lastRefreshedAt.map { dates.string(from: $0) }),
                 "providerData": nullable(providerData.map { providers($0, dates: dates) }),
-                "status": (ordered.first { $0.status != .planToWatch }?.status ?? .planToWatch).rawValue,
-                "score": nullable(ordered.compactMap { $0.score }.first),
-                "notes": ordered.first { !$0.notes.isEmpty }?.notes ?? "",
+                "status": (statuses.first ?? .planToWatch).rawValue,
+                "score": nullable(scores.first),
+                "notes": notes,
                 "addedAt": dates.string(from: title.addedAt),
                 "watchEvents": events
             ]
@@ -113,7 +144,30 @@ nonisolated enum LibraryExporter {
         return LibraryExport(data: data, unreadableEpisodeCaches: unreadableEpisodeCaches,
                              unreadableProviderCaches: unreadableProviderCaches,
                              titleCount: records.count, eventCount: eventCount,
-                             mergedDuplicateTitles: titles.count - records.count)
+                             mergedDuplicateTitles: titles.count - records.count,
+                             conflicts: fieldConflicts)
+    }
+
+    private static func unique<T: Equatable>(_ values: [T]) -> [T] {
+        values.reduce(into: []) { result, value in
+            if !result.contains(value) { result.append(value) }
+        }
+    }
+
+    /// Counts non-empty failures encountered before the first success, even when fallback
+    /// succeeds. Repeated references to the same stored copy count only once.
+    private static func firstDecodableCache<T>(
+        _ titles: [Title], data: (Title) -> Data, decode: (Data) -> T?, unreadable: inout Int
+    ) -> T? {
+        var seen = Set<ObjectIdentifier>()
+        for title in titles where seen.insert(ObjectIdentifier(title)).inserted {
+            let cache = data(title)
+            guard !cache.isEmpty else { continue }
+            if let decoded = decode(cache) { return decoded }
+            unreadable += 1
+            logger.warning("Unreadable cache for \(title.kind.rawValue, privacy: .public) \(title.tmdbId)")
+        }
+        return nil
     }
 
     private static func survivorOrder(_ lhs: Title, _ rhs: Title) -> Bool {
@@ -125,7 +179,25 @@ nonisolated enum LibraryExporter {
             return leftUID != nil
         }
         if lhs.name != rhs.name { return lhs.name < rhs.name }
-        return lhs.notes < rhs.notes
+        if lhs.notes != rhs.notes { return lhs.notes < rhs.notes }
+        return tieBreakData(lhs).lexicographicallyPrecedes(tieBreakData(rhs))
+    }
+
+    private static func tieBreakData(_ title: Title) -> Data {
+        let fields: [String: Any] = [
+            "originalName": title.originalName, "overview": title.overview,
+            "posterPath": nullable(title.posterPath), "releaseDate": nullable(title.releaseDate),
+            "genres": title.genres, "originCountries": title.originCountries,
+            "originalLanguage": title.originalLanguage, "runtime": nullable(title.runtime),
+            "isAnime": title.isAnime, "showStatus": nullable(title.showStatusRaw),
+            "episodes": title.episodesData.base64EncodedString(),
+            "providers": title.providerDataJSON.base64EncodedString(),
+            "revision": title.metadataRevision,
+            "refreshed": nullable(title.lastRefreshedAt?.timeIntervalSince1970),
+            "score": nullable(title.score), "status": title.status.rawValue
+        ]
+        // All values above are JSON primitives; sorted keys make remaining ties stable.
+        return (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
     }
 
     private static func identical(_ lhs: WatchEvent, _ rhs: WatchEvent) -> Bool {

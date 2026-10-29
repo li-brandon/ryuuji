@@ -100,6 +100,11 @@ struct RyuujiApp: App {
             if result.unreadableEpisodeCaches > 0 || result.unreadableProviderCaches > 0 {
                 summary += "\nUnreadable caches: \(result.unreadableEpisodeCaches) episode, \(result.unreadableProviderCaches) provider."
             }
+            for conflict in result.conflicts {
+                summary += "\n\(conflict.titleName) (\(conflict.kind.rawValue) \(conflict.tmdbId)): "
+                    + "\(conflict.field.rawValue) kept \(conflict.keptValue), also "
+                    + conflict.otherValues.joined(separator: ", ")
+            }
             let alert = NSAlert()
             alert.messageText = "Library Exported"
             alert.informativeText = summary
