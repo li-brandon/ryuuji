@@ -1,5 +1,7 @@
+import AppKit
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct RyuujiApp: App {
@@ -41,6 +43,9 @@ struct RyuujiApp: App {
         .defaultSize(width: 1100, height: 720)
         .commands {
             RyuujiCommands(appState: appState)
+            CommandGroup(after: .saveItem) {
+                Button("Export Library…", action: exportLibrary)
+            }
         }
 
         Window("About Ryuuji", id: "about") {
@@ -75,6 +80,42 @@ struct RyuujiApp: App {
         }
         .menuBarExtraStyle(.window)
         .modelContainer(services.container)
+    }
+
+    private func exportLibrary() {
+        let panel = NSSavePanel()
+        let now = Date.now
+        panel.nameFieldStringValue = "ryuuji-library-\(String(ISO8601DateFormatter().string(from: now).prefix(10))).json"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let titles = try services.container.mainContext.fetch(FetchDescriptor<Title>())
+            let result = try LibraryExporter.exportData(titles: titles, exportedAt: now)
+            try result.data.write(to: url, options: .atomic)
+            var summary = "Exported \(result.titleCount) titles and \(result.eventCount) watch events."
+            if result.mergedDuplicateTitles > 0 {
+                summary += "\nMerged \(result.mergedDuplicateTitles) duplicate titles."
+            }
+            if result.unreadableEpisodeCaches > 0 || result.unreadableProviderCaches > 0 {
+                summary += "\nUnreadable caches: \(result.unreadableEpisodeCaches) episode, \(result.unreadableProviderCaches) provider."
+            }
+            for conflict in result.conflicts {
+                summary += "\n\(conflict.titleName) (\(conflict.kind.rawValue) \(conflict.tmdbId)): "
+                    + "\(conflict.field.rawValue) kept \(conflict.keptValue), also "
+                    + conflict.otherValues.joined(separator: ", ")
+            }
+            let alert = NSAlert()
+            alert.messageText = "Library Exported"
+            alert.informativeText = summary
+            alert.runModal()
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Could Not Export Library"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
     }
 }
 
