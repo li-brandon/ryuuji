@@ -41,7 +41,7 @@ sed -i '' \
     -e "s/CURRENT_PROJECT_VERSION = $BUILD;/CURRENT_PROJECT_VERSION = $NEXT_BUILD;/" \
     "$PBXPROJ"
 
-git commit --quiet -m "Release $TAG" -- "$PBXPROJ"
+git commit --quiet -m "chore: 🔖 Release $TAG" -- "$PBXPROJ"
 git tag -a "$TAG" -m "Ryuuji $VERSION"
 git push --quiet --atomic origin main "$TAG"
 
